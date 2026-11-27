@@ -43,6 +43,10 @@ velocidad elegida. El panel repite `+N v` cada 150 ms y manda `xN` al soltar; si
 solo a los 400 ms. Las posiciones se cuentan desde que se conectó (no hay home). PARO/Esc frena el jog, pero no
 una prueba de ½ vuelta en curso. En la terminal también pasan las órdenes del cabezal (`e [s]`, `a`, `m`):
 relé del electroimán y sensor inductivo, ver [firmware/README.md](../firmware/README.md#cabezal-en-prueba_nema-relé-sensor--imán).
+Debajo está **ROSA · CALIBRACIÓN**: muestra el centro y la altura del plumón guardados en el Mega (línea `NCFG`,
+tecla LEER), la rutina de cada sesión (CERO → IR AL CENTRO → bajar hasta el papel → ALTURA = AQUÍ → TRAZAR ROSA),
+un ajuste fino por pasos de 0.5/1/5 (`g1`, `g2`, `g4`) y el recalibrado del centro (`rc`, fábrica). La vista de la mesa dibuja la rosa en el
+centro guardado. Ver [firmware/README.md](../firmware/README.md#rosa-calibrada-en-prueba_nema).
 
 **Reposo** (`CFG reposo n`, en AJUSTES): tras n s sin órdenes el Mega apaga los drivers para que no zumben ni se
 calienten (lámpara MOTORES en ámbar, anunciador «· reposo»). La siguiente orden de movimiento los vuelve a encender

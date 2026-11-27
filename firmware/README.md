@@ -5,6 +5,9 @@
 Planos eléctricos (conexión general E-01, diagrama de circuito E-02 y conexión del sensor inductivo E-03):
 [`diagramas_electricos/index.html`](diagramas_electricos/index.html). S1, F1 y C1 aparecen como agregados recomendados.
 
+Para desarmar y volver a conectar: [`conexiones/index.html`](conexiones/index.html), checklist cable por cable
+del montaje de banco (etapa 1, relé) o del robot completo, con el conector doble del Mega resaltado.
+
 La CNC Shield V3 se monta sobre el Mega igual que sobre el UNO: los pines D2–D13 y A0–A3 coinciden,
 así que motores y finales de carrera quedan como en el artículo de HowToMechatronics. Lo que agrega
 el cabezal de disco va a los pines que solo tiene el Mega.
@@ -42,6 +45,28 @@ hardware que ya está montado. No hay que pasar a la siguiente hasta que la ante
 Guía visual de las etapas 2b y 3 (cableado del sensor, montaje, servo y chequeo): [`guia_cabezal/index.html`](guia_cabezal/index.html).
 
 El electroimán de laboratorio del MiniPBL2 (perno 3/8" y AWG 16, relé T73 en D24, fuente de 12 V limitada a 2 A) se prueba aparte, con [`prueba_electroiman/`](prueba_electroiman/): pulsos de máximo 10 s (`e`, `e 5`, `a`) y la prueba oficial (`p`). Construcción y cálculos en [`guia_electroiman/index.html`](guia_electroiman/index.html). El imán del robot sigue siendo el KK-P20/15 con el módulo D4184.
+
+## Rosa calibrada en `prueba_nema`
+
+El centro de la rosa y la altura del plumón quedan en la EEPROM del Mega (no se borran al apagar ni al volver a
+subir el sketch). Los valores de fábrica son la calibración del 27/11/2026: centro **(234.3, −16.2) mm** y plumón
+**23.50 mm** bajo el cero (en este Z, `g4` positivo baja).
+
+| Orden | Qué hace |
+|---|---|
+| `g N grados` | gira el joint N esos grados (mm en Z) y se queda: `g1 0.5`, `g4 -5.5` |
+| `k N valor` · `k` | cambia los pasos por grado del joint N hasta reiniciar · los muestra |
+| `r [v]` | rosa a v mm/s: sube Z, va al centro, baja, traza, sube y vuelve al cero |
+| `rv` | lleva el plumón (levantado) al centro guardado |
+| `rc` · `rc x y` · `rc0` | guarda el centro donde está el plumón · a mano · de fábrica |
+| `zp` · `z` · `z0` | guarda la altura actual de Z como altura de pintar · la muestra · de fábrica |
+| `cfg` | todo en una línea: `NCFG k1 k2 k3 kz zp_mm cx cy` (el panel la lee) |
+
+**Cada sesión**: hoja en sus marcas, brazo recto sobre la cinta con el plumón arriba, `c`, `rv`, bajar con `g4`
+hasta tocar el papel, `zp` y `r`. La altura se mide así cada vez, en el centro y sobre el papel, porque el brazo
+se cuelga distinto estirado que doblado y el cero de Z depende de dónde quedó el plumón al mandar `c`. El centro
+solo se recalibra (`rv` → ajustar con `g1`/`g2` → `rc`) si se movió la hoja o el robot. El panel trae todo esto
+en el módulo PRUEBA NEMA.
 
 ## Cabezal en `prueba_nema` (relé sensor / imán)
 
