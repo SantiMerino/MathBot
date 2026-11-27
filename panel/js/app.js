@@ -544,6 +544,56 @@ robot.addEventListener('conexion', e => {
   else if (robot.modo === 'nema') njSinJog();
 });
 
+// ---------------------------------------------------------------- rosa calibrada de prueba_nema
+// El Mega guarda en su EEPROM el centro de la rosa (rc) y la altura del plumón (zp); "cfg" los manda
+// en una línea NCFG. Aquí se muestran y se arman las órdenes de la rutina de cada sesión.
+const NR = { paso: pref('nrpaso', '1') };
+const nrNum = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+function nrPonerPaso(v) {
+  NR.paso = v; guardarPref('nrpaso', v);
+  $$('#nrPaso [role="radio"]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.v === v)));
+}
+nrPonerPaso(NR.paso);
+$('#nrPaso').addEventListener('click', e => { const b = e.target.closest('[role="radio"]'); if (b) nrPonerPaso(b.dataset.v); });
+function nrPintar() {
+  const c = robot.nemaCfg;
+  $('#nemaRosa').classList.toggle('sin-rosa', robot.modo === 'nema' && robot.conectado && !c);
+  $('#nrAviso').hidden = !(robot.modo === 'nema' && robot.conectado && !c);
+  $('#nrCentro').textContent = c ? `${nrNum(c.cx)}, ${nrNum(c.cy)} mm` : '—';
+  $('#nrZ').textContent = c ? `${nrNum(c.zp, 2)} mm` : '—';
+  $('#nrK').textContent = c ? `${nrNum(c.k[0], 2)} · ${nrNum(c.k[1], 2)}` : '—';
+  if (c && robot.modo === 'nema') {   // la vista previa de la mesa usa el centro guardado en el Mega
+    app.rosa.rosax = c.cx; app.rosa.rosay = c.cy;
+    rosaAInputs(); actualizarRosa();
+  }
+}
+robot.addEventListener('nemacfg', nrPintar);
+robot.addEventListener('conexion', nrPintar);
+nrPintar();
+$('#nemaRosa').addEventListener('click', async e => {
+  const f = e.target.closest('[data-nf]');
+  if (f) { await orden(`g${f.dataset.nf} ${(+f.dataset.s * +NR.paso).toString()}`); return; }
+  const b = e.target.closest('[data-nr]');
+  if (!b) return;
+  const c = robot.nemaCfg;
+  switch (b.dataset.nr) {
+    case 'rosa': {
+      const v = Math.min(60, Math.max(2, +$('#nrVel').value || 25));
+      await orden(`r ${v}`);
+      return;
+    }
+    case 'rc':
+      if (confirm('¿El plumón está justo encima de la marca del centro de la hoja? Se guarda como nuevo centro.')) await orden('rc');
+      return;
+    case 'zp':
+      if (confirm('¿El plumón está tocando el papel en el centro de la rosa? Esta altura (desde el cero) se guarda como altura de pintar.')) await orden('zp');
+      return;
+    case 'fabrica':
+      if (confirm('¿Volver al centro y la altura de fábrica (calibración del 27/11)?') && await orden('rc0')) await orden('z0');
+      return;
+  }
+});
+
 $('#irBtn').addEventListener('click', () => orden(`M ${$('#irX').value} ${$('#irY').value}`));
 
 // ---------------------------------------------------------------- teclado global: paro y menú de comandos

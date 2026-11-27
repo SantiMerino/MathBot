@@ -60,10 +60,11 @@ export class EnlaceVirtual {
 
 const ESTADOS = { R: 'Listo', H: 'Listo (home manual)', N: 'Sin home', M: 'Moviendo', L: 'Motores sueltos', P: 'PARO', T: 'Prueba NEMA' };
 
-// firmware/prueba_nema: no habla el protocolo v3. Se reconoce por su primera línea y solo acepta
-// líneas de dígitos 1-4 (o "t"): cada dígito mueve ese motor media vuelta y lo regresa.
+// firmware/prueba_nema: no habla el protocolo v3. Se reconoce por su primera línea y solo acepta sus
+// órdenes cortas: pruebas 1-4, jog, cabezal, calibración (g, k), rosa (r, rv, rc), altura (zp, z) y cfg.
 const BANNER_NEMA = /^1 X \| 2 Y \| 3 Z/;
-export const ORDEN_NEMA = /^(t|[1-4]{1,4}|[+-][1-4]( \d+)?|x[1-4]|[sclpam]|e( \d+)?)$/;
+const NUM = '-?\\d+(\\.\\d+)?';
+export const ORDEN_NEMA = new RegExp(`^(t|[1-4]{1,4}|[+-][1-4]( \\d+)?|x[1-4]|[sclpam]|e( \\d+)?|g[1-4] ${NUM}|k([1-4] ${NUM})?|r( ${NUM})?|rv|rc0|rc( ${NUM} ${NUM})?|zp|z0?|cfg)$`);
 
 export class Robot extends EventTarget {
   constructor() {
@@ -115,6 +116,7 @@ export class Robot extends EventTarget {
       this.emitir('log', { tipo: 'ev', texto: 'Modo PRUEBA NEMA (firmware prueba_nema): módulo PRUEBA NEMA en MOVER (½ vuelta y regreso, y control por joint), o escribe 1, 2, 3, 4, 12, 123, t. PARO/Esc frena el jog; una prueba de ½ vuelta no se puede parar: para eso quita los 12 V.' });
       this.emitir('conexion', true);
       this.emitir('estado', this.estado);
+      setTimeout(() => this.nemaCrudo('cfg'), 400);   // las versiones viejas lo ignoran (no tiene dígitos 1-4)
       return;
     }
     this.vigilar = setInterval(() => {
@@ -167,7 +169,7 @@ export class Robot extends EventTarget {
   async enviarNema(orden) {
     orden = orden.trim();
     if (!ORDEN_NEMA.test(orden)) {
-      this.emitir('log', { tipo: 'err', texto: `${orden}: en PRUEBA NEMA solo 1, 2, 3, 4, sus combinaciones (12, 123, 1234), t, o el cabezal: e [s], a, m` });
+      this.emitir('log', { tipo: 'err', texto: `${orden}: en PRUEBA NEMA solo 1-4 (y 12, 123, 1234, t), jog, cabezal (e [s], a, m), g N grados, k, r [v], rv, rc, rc0, zp, z, z0, cfg` });
       throw new Error('orden no válida en prueba_nema');
     }
     this.emitir('log', { tipo: 'tx', texto: orden });
@@ -254,13 +256,21 @@ export class Robot extends EventTarget {
         }
         this.emitir('log', { tipo: 'rx', texto: l });
         return;
+      case 'NCFG': {
+        // prueba_nema: NCFG k1 k2 k3 kz zp_mm cx cy (lo guardado en la EEPROM del Mega)
+        const n = t.slice(1).map(Number);
+        this.nemaCfg = { k: n.slice(0, 4), zp: n[4], cx: n[5], cy: n[6] };
+        this.emitir('nemacfg', this.nemaCfg);
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      }
       case 'JOG':
         this.nemaJog = true;
         this.emitir('nemajog', true);
         this.emitir('log', { tipo: 'rx', texto: l });
         return;
       default:
-        if (BANNER_NEMA.test(l)) { this.nemaJog = false; this.nemaPos = [0, 0, 0, 0]; this.alIdentificar?.('nema'); }
+        if (BANNER_NEMA.test(l)) { this.nemaJog = false; this.nemaCfg = null; this.nemaPos = [0, 0, 0, 0]; this.emitir('nemacfg', null); this.alIdentificar?.('nema'); }
         this.emitir('log', { tipo: 'rx', texto: l });
     }
   }

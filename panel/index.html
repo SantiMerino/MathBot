@@ -138,6 +138,47 @@
             </div>
             <p class="nj-aviso" id="njAviso" hidden>Este prueba_nema no trae jog: sube <code>firmware/prueba_nema</code> otra vez (versión nueva).</p>
           </div>
+          <div class="nema-rosa" id="nemaRosa">
+            <span>ROSA · CALIBRACIÓN GUARDADA EN EL MEGA</span>
+            <div class="nr-cfg">
+              <div><small>CENTRO</small><b id="nrCentro">—</b></div>
+              <div><small>ALTURA PLUMÓN</small><b id="nrZ">—</b></div>
+              <div><small>PASOS/° J1 · J2</small><b id="nrK">—</b></div>
+              <button class="tecla mini" data-nema="cfg"><span>LEER</span></button>
+            </div>
+            <div class="nr-sesion">
+              <b class="nr-tit">CADA SESIÓN</b>
+              <ol>
+                <li>Hoja en sus marcas. Brazo recto sobre la cinta con el plumón <em>arriba</em>:
+                  <button class="tecla mini accion" data-nema="c"><span>CERO</span></button></li>
+                <li><button class="tecla mini accion" data-nema="rv"><span>IR AL CENTRO</span></button></li>
+                <li>Baja con <em>▼</em> (ajuste fino) hasta que toque el papel:
+                  <button class="tecla mini accion" data-nr="zp"><span>ALTURA = AQUÍ</span></button></li>
+                <li><label class="nr-vel">a <input type="number" id="nrVel" value="25" min="2" max="60" step="1"> mm/s</label>
+                  <button class="tecla mini accion" data-nr="rosa"><span>TRAZAR ROSA</span></button></li>
+              </ol>
+            </div>
+            <div class="nr-fino">
+              <b class="nr-tit">AJUSTE FINO</b>
+              <div class="nr-paso" role="radiogroup" aria-label="Paso del ajuste fino" id="nrPaso">
+                <button class="tecla mini" role="radio" data-v="0.5"><span>0.5</span></button>
+                <button class="tecla mini" role="radio" data-v="1"><span>1</span></button>
+                <button class="tecla mini" role="radio" data-v="5"><span>5</span></button>
+              </div>
+              <div class="nr-ejes">
+                <b>J1</b><button class="tecla mini" data-nf="1" data-s="-1"><span>− °</span></button><button class="tecla mini" data-nf="1" data-s="1"><span>+ °</span></button>
+                <b>J2</b><button class="tecla mini" data-nf="2" data-s="-1"><span>− °</span></button><button class="tecla mini" data-nf="2" data-s="1"><span>+ °</span></button>
+                <b>Z</b><button class="tecla mini" data-nf="4" data-s="-1"><span>▲ sube mm</span></button><button class="tecla mini" data-nf="4" data-s="1"><span>▼ baja mm</span></button>
+              </div>
+            </div>
+            <div class="nr-cal">
+              <b class="nr-tit">RECALIBRAR EL CENTRO (solo si moviste la hoja o el robot)</b>
+              <span class="nr-nota">IR AL CENTRO → J1/J2 con el ajuste fino hasta la marca →</span>
+              <button class="tecla mini" data-nr="rc"><span>CENTRO = AQUÍ</span></button>
+              <button class="tecla mini" data-nr="fabrica"><span>FÁBRICA</span></button>
+            </div>
+            <p class="nj-aviso" id="nrAviso" hidden>Este prueba_nema no trae la rosa calibrada: sube <code>firmware/prueba_nema</code> otra vez (versión nueva).</p>
+          </div>
         </div>
       </article>
       <article class="mod" data-g="mover" style="--span:2">
