@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Conexiones físicas · MathBot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Hoja de taller para desconectar y volver a conectar el robot. Misma paleta que diagramas_electricos/. */
+:root{
+  --bg:#e9eef2; --sheet:#fbfcfd; --ink:#17232d; --muted:#586977; --rule:#c6d0d9; --grid:#e6ecf1;
+  --chip:#eef3f7; --accent:#1c5d99; --ok:#2e7d46; --warn:#b4540a; --warnbg:#fdf1e6;
+  --pin:#c4ccd3; --pinused:#1c5d99; --pinpow:#c9302c; --pingnd:#26313a;
+  --w-cafe:#8a5527; --w-azul:#2563d4; --w-negro:#1b1f23; --w-naranja:#e07b16; --w-rojo:#c9302c; --w-verde:#2e9b47; --w-amarillo:#d4a300;
+  --f-disp:"IBM Plex Sans Condensed","Arial Narrow",sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0c1318; --sheet:#121b22; --ink:#dbe5ec; --muted:#8d9fad; --rule:#2a3843; --grid:#17222a;
+  --chip:#18242d; --accent:#6aa8e6; --ok:#5cc27a; --warn:#f5a04a; --warnbg:#2a1d10;
+  --pin:#3a4954; --pinused:#6aa8e6; --pinpow:#ff6b5f; --pingnd:#9fb0bd;
+  --w-cafe:#c78a57; --w-azul:#6b9cf5; --w-negro:#e2e8ed; --w-naranja:#f5a04a; --w-rojo:#ff6b5f; --w-verde:#4fc86a; --w-amarillo:#f0c23a;
+  color-scheme:dark}}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--f-body);
+  padding:28px max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+.wrap{max-width:1080px;margin:0 auto;display:grid;gap:24px}
+header{display:grid;gap:8px}
+.kicker{font:600 12px/1 var(--f-disp);letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+h1{font:700 clamp(28px,4.4vw,40px)/1.05 var(--f-disp);margin:0;letter-spacing:-.01em;text-wrap:balance}
+.lede{color:var(--muted);max-width:70ch;margin:0}
+code{font:500 12.5px var(--f-mono);background:var(--chip);padding:1px 5px;border-radius:3px}
+
+/* barra de modo y avance */
+.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;
+  background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);padding:10px 0;border-bottom:1px solid var(--rule)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--sheet)}
+.seg button{font:600 13.5px/1 var(--f-disp);border:0;background:none;color:var(--ink);padding:10px 14px;cursor:pointer;display:grid;gap:3px;text-align:left}
+.seg button small{font:400 11.5px/1 var(--f-mono);color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--sheet)}
+.seg button[aria-pressed="true"] small{color:color-mix(in srgb,var(--sheet) 80%,transparent)}
+.seg button+button{border-left:1px solid var(--rule)}
+.prog{display:flex;align-items:center;gap:12px;font:600 13px/1 var(--f-disp)}
+.prog .track{width:150px;height:6px;border-radius:3px;background:var(--rule);overflow:hidden}
+.prog .fill{height:100%;width:0;background:var(--ok);transition:width .25s ease}
+.prog button{font:500 12.5px/1 var(--f-disp);border:1px solid var(--rule);background:var(--sheet);color:var(--muted);padding:7px 10px;border-radius:4px;cursor:pointer}
+.prog button:hover{border-color:var(--accent);color:var(--ink)}
+
+.card{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.card-h{padding:16px 20px 12px;border-bottom:1px solid var(--rule);display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;justify-content:space-between}
+.card-h h2{font:700 21px/1.15 var(--f-disp);margin:0;display:flex;gap:10px;align-items:baseline}
+.card-h h2 b{font:500 13px var(--f-mono);color:var(--accent)}
+.card-h p{margin:0;color:var(--muted);font-size:13.5px;max-width:62ch}
+.card-b{padding:16px 20px 20px}
+.count{font:500 12.5px var(--f-mono);color:var(--muted);white-space:nowrap;margin-left:auto}
+.count.done{color:var(--ok)}
+
+ol.steps{margin:0;padding-left:22px;display:grid;gap:7px}
+ol.steps li::marker{font:600 14px var(--f-disp);color:var(--accent)}
+.warn{border-left:3px solid var(--warn);background:var(--warnbg);padding:10px 14px;border-radius:0 4px 4px 0;font-size:14px}
+.warn b{color:var(--warn)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+@media (max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+h3{font:700 15px/1.2 var(--f-disp);margin:0 0 8px}
+
+/* conector doble del Mega */
+.hdr{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.hdr svg{display:block;min-width:760px;width:100%;height:auto}
+.hdr text{font-family:var(--f-disp)}
+.pinlist{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:13px;color:var(--muted)}
+.pinlist b{font:500 12.5px var(--f-mono);color:var(--ink)}
+
+/* tablas de checklist */
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font:600 11px/1.2 var(--f-disp);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);background:var(--chip)}
+tr:last-child td{border-bottom:0}
+td.ck{width:38px;padding-right:0}
+td.ck input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--ok);cursor:pointer}
+td.desde{font-weight:600;min-width:170px}
+td.hasta{min-width:190px}
+td.hasta .pin{font:500 12.5px var(--f-mono);background:var(--chip);border:1px solid var(--rule);padding:1px 6px;border-radius:3px;white-space:nowrap}
+td.nota{color:var(--muted);font-size:13px;min-width:200px}
+tr.hecho td{color:var(--muted)}
+tr.hecho td.desde,tr.hecho td.hasta{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--muted) 60%,transparent)}
+tr label{cursor:pointer}
+.w{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:baseline;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 25%,transparent)}
+.tag{font:600 10.5px/1 var(--f-disp);letter-spacing:.08em;text-transform:uppercase;color:var(--warn);border:1px solid currentColor;border-radius:3px;padding:2px 5px;margin-left:6px;vertical-align:1px}
+
+footer{color:var(--muted);font-size:13px}
+
+@media print{
+  body{background:#fff;padding:0;font-size:12px}
+  .bar .prog button,.seg button[aria-pressed="false"]{display:none}
+  .bar{position:static;border:0;backdrop-filter:none;background:none}
+  .card{break-inside:avoid;border-color:#999}
+  tr.hecho td{color:inherit;text-decoration:none!important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="kicker">MathBot · Mega 2560 + CNC Shield V3</div>
+  <h1>Conexiones físicas</h1>
+  <p class="lede">Para desarmar el robot y volver a conectarlo igual. Elige el montaje, sigue los bloques en orden y marca cada cable al ponerlo. El avance queda guardado en este navegador.</p>
+</header>
+
+<div class="bar">
+  <div class="seg" role="group" aria-label="Montaje">
+    <button type="button" data-modo="banco" aria-pressed="true">Banco · etapa 1<small>prueba_nema + relé</small></button>
+    <button type="button" data-modo="completo" aria-pressed="false">Robot completo<small>mathbot_mega v3.0</small></button>
+  </div>
+  <div class="prog">
+    <span id="progTxt">0 / 0</span>
+    <div class="track"><div class="fill" id="progFill"></div></div>
+    <button type="button" id="reset">Empezar de nuevo</button>
+  </div>
+</div>
+
+<section class="card">
+  <div class="card-h"><h2><b>0</b>Antes de desconectar</h2></div>
+  <div class="card-b two">
+    <div>
+      <ol class="steps">
+        <li><b>Z abajo o sobre un bloque.</b> El husillo no se sostiene solo: al quitar los 12 V la plataforma cae.</li>
+        <li><b>Desenchufa la fuente de 120 V</b> y después el USB. Nunca saques un motor con los 12 V puestos: el A4988 se quema.</li>
+        <li><b>Marca cada conector de motor</b> con cinta (X, Y, Z, A) y una raya en el mismo lado del conector y de la shield. Así vuelve igual y el eje gira en el mismo sentido.</li>
+        <li><b>Toma una foto</b> de la shield y del conector doble del Mega antes de sacar nada.</li>
+        <li>Si sacas los drivers, anota en cuál ranura iba cada uno: su Vref ya está ajustada a ese motor.</li>
+      </ol>
+    </div>
+    <div class="warn"><b>Los dos errores más fáciles:</b> el cable del sensor en <code>D23</code> en vez de <code>D22</code> (las dos filas del conector doble están pegadas), y el café del sensor en <code>NO</code> en vez de <code>NC</code> del relé, que lo deja sin energía en reposo. Revisa esos dos primero si algo no responde.</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-h">
+    <h2><b>M</b>Conector doble del Mega</h2>
+    <p>Lo que no va en la shield entra aquí. Todo lo usado está en la fila de los pares; la de impares queda libre.</p>
+  </div>
+  <div class="card-b">
+    <div class="hdr" id="hdr"></div>
+    <div class="pinlist" id="pinlist"></div>
+  </div>
+</section>
+
+<div id="bloques" style="display:grid;gap:24px"></div>
+
+<section class="card">
+  <div class="card-h"><h2><b>✓</b>Al terminar, antes de mover nada</h2></div>
+  <div class="card-b two">
+    <ol class="steps">
+      <li>Multímetro en el borne de 12 V de la shield, <b>con la fuente encendida y sin motores</b>: + y − en su lugar. Apaga.</li>
+      <li>Continuidad entre el −V de cada fuente y el GND del Mega: todas las tierras unidas.</li>
+      <li>USB primero (el Mega y el relé arrancan), luego los 12 V.</li>
+      <li data-solo="banco">Sube <code>prueba_nema_90deg</code>. Prueba <code>1</code>, <code>2</code>, <code>3</code> y <code>4</code> por separado con 90° libres por delante; luego <code>m</code> y acerca acero al sensor; luego <code>e 2</code>.</li>
+      <li data-solo="completo">Sube <code>prueba_componentes</code> y recorre el menú: sentido de cada eje, los cuatro finales, sensor, imán y 12 V. Después <code>mathbot_mega</code> y <code>H</code>.</li>
+    </ol>
+    <div>
+      <h3>Si algo quedó al revés</h3>
+      <ol class="steps">
+        <li><b>Un eje gira al revés:</b> el conector del motor entró volteado. Voltéalo (con la fuente apagada) o cambia el bit con <code>CFG inv</code>.</li>
+        <li><b>Un motor vibra y no gira:</b> conector corrido un pin o un par de bobina abierto.</li>
+        <li><b>El motor 4 (Z) no se mueve:</b> faltan los jumpers del eje A en D12/D13.</li>
+        <li><b>Gira el doble o la mitad:</b> jumper de micropaso mal puesto; va solo en MS2.</li>
+        <li><b>El sensor no avisa:</b> su LED trasero debe prender con acero a 4–8 mm. Sin LED falta energía; con LED y sin aviso, revisa el pin y la tierra común.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<footer>Datos de <code>firmware/README.md</code>, <code>prueba_nema_90deg.ino</code>, <code>mathbot_mega.ino</code> y <code>diagramas_electricos/index.html</code> (planos E-01 a E-03, con el detalle del circuito). Si cambias un pin en el firmware, cámbialo aquí también.</footer>
+</div>
+
+<script>
+// Cada fila: id, modos donde aplica, desde, hasta, nota, color del cable (opcional)
+const AMBOS = ["banco", "completo"], BANCO = ["banco"], COMPLETO = ["completo"];
+const BLOQUES = [
+  { n: 1, t: "Mega y CNC Shield", p: "La base. Con todo desenchufado.", filas: [
+    ["a1", AMBOS, "Cinta aislante", "sobre el conector USB del Mega", "la shield apoya encima y puede hacer corto"],
+    ["a2", AMBOS, "CNC Shield", "sobre el Mega, D0–D13 y A0–A5 alineados", "mira que no quede corrida un pin"],
+    ["a3", AMBOS, "Jumper de micropaso", "solo MS2, bajo cada uno de los 4 drivers", "1/4 de paso = 800 pasos/vuelta. MS1 y MS3 vacíos"],
+    ["a4", AMBOS, "Jumpers del eje A", "clonar A en <span class=pin>D12</span> STEP y <span class=pin>D13</span> DIR", "sin ellos el motor de Z no se mueve"],
+    ["a5", AMBOS, "4 drivers A4988", "ranuras X, Y, Z, A · pin EN sobre la marca EN", "al revés se queman al dar 12 V. Cada uno en su ranura de antes"],
+  ]},
+  { n: 2, t: "Motores", p: "Conector de 4 hilos de cada NEMA 17 a su ranura, con la marca en el mismo lado que antes.", filas: [
+    ["b1", AMBOS, "J1 · base", "ranura <span class=pin>X</span>", "STEP/DIR 2/5"],
+    ["b2", AMBOS, "J2 · codo", "ranura <span class=pin>Y</span>", "STEP/DIR 3/6"],
+    ["b3", AMBOS, "J3 · cabezal", "ranura <span class=pin>Z</span>", "STEP/DIR 4/7"],
+    ["b4", AMBOS, "Z · husillo", "ranura <span class=pin>A</span>", "STEP/DIR 12/13 por los jumpers del bloque 1"],
+  ]},
+  { n: 3, t: "Alimentación y tierras", p: "Fuente desenchufada mientras cableas. La polaridad del borne de la shield es lo que más daño hace al revés.", filas: [
+    ["c1", AMBOS, "Cable de 120 V", "bornes <span class=pin>L</span> <span class=pin>N</span> <span class=pin>⏚</span> de la Fuente 1", "café a L, azul a N, verde/amarillo a tierra. Tapa de bornes puesta", "cafe"],
+    ["c2", AMBOS, "Fuente 1 · +V y −V", "borne de 12 V de la shield, + con +", "mide antes de poner motores"],
+    ["c3", AMBOS, "USB del Mega", "PC", "el Mega se alimenta de aquí; la shield solo lleva 12 V a los drivers"],
+    ["c4", BANCO, "Fuente 2 · 12 V", "circuito del cabezal (bloque 4)", "límite de 2 A. Su −V al GND del Mega"],
+    ["c5", COMPLETO, "Buck · entrada", "+12 V y GND", "ajusta la salida a 5.5–6 V con el multímetro antes de conectar el servo"],
+    ["c6", COMPLETO, "Divisor del monitor", "10 kΩ desde +12 V, 3.3 kΩ a GND, punto medio a <span class=pin>A8</span>", "avisa si hay menos de 10.5 V"],
+    ["c7", AMBOS, "Tierra común", "−V de cada fuente y GND del Mega en una bornera", "en estrella, no en cadena. Sin ella el sensor no se lee"],
+  ]},
+  { n: 4, t: "Cabezal · relé JQC3F", p: "Sensor y electroimán nunca con energía a la vez: en reposo el relé alimenta al sensor (NC), al activarse pasa al imán (NO).", modos: BANCO, filas: [
+    ["d1", BANCO, "Relé · VCC", "<span class=pin>5V</span> del conector doble", "el par de 5 V junto a D22/D23"],
+    ["d2", BANCO, "Relé · GND", "<span class=pin>GND</span> del conector doble", "el par junto a D52/D53"],
+    ["d3", BANCO, "Relé · IN", "<span class=pin>D24</span>", "se activa con LOW"],
+    ["d4", BANCO, "Jumper JD-VCC ↔ VCC", "puesto en el módulo", ""],
+    ["d5", BANCO, "Fuente 2 (+)", "COM del relé", ""],
+    ["d6", BANCO, "Relé · NC", "café del sensor (+)", "en NC, no en NO", "cafe"],
+    ["d7", BANCO, "Relé · NO", "electroimán; su otro hilo a Fuente 2 (−)", ""],
+    ["d8", BANCO, "Diodo 1N4007", "en paralelo al electroimán, franja hacia el NO", "se lleva el pico al apagar el imán"],
+    ["d9", BANCO, "Sensor · azul", "Fuente 2 (−) y GND del Mega", "", "azul"],
+    ["d10", BANCO, "Sensor · negro", "diodo (franja hacia el sensor) → <span class=pin>D22</span>", "1N4148/1N4007, o 1N5819 si el LOW queda en 1.3–2 V. No lo quites", "negro"],
+  ]},
+  { n: 4, t: "Cabezal · sensor, imán y servo", p: "Versión final: el sensor entra por el PC817 y el imán por el módulo MOSFET D4184.", modos: COMPLETO, filas: [
+    ["e1", COMPLETO, "Sensor · café", "+12 V", "", "cafe"],
+    ["e2", COMPLETO, "Sensor · azul", "GND de la fuente", "", "azul"],
+    ["e3", COMPLETO, "Sensor · negro", "PC817 pata 2 (cátodo)", "nunca directo a D22", "negro"],
+    ["e4", COMPLETO, "+12 V → R1 2.2 kΩ", "PC817 pata 1 (ánodo, la del punto)", "busca el punto para no ponerlo al revés"],
+    ["e5", COMPLETO, "PC817 pata 4", "<span class=pin>D22</span>", "LOW = metal"],
+    ["e6", COMPLETO, "PC817 pata 3", "GND del Mega", ""],
+    ["e7", COMPLETO, "D4184 · TRIG y GND", "<span class=pin>D24</span> y GND del Mega", "HIGH = imán encendido"],
+    ["e8", COMPLETO, "D4184 · entrada", "+12 V y GND", ""],
+    ["e9", COMPLETO, "D4184 · salida", "electroimán", ""],
+    ["e10", COMPLETO, "Diodo 1N5819", "en paralelo a la bobina, franja hacia +12 V", "sin él aparecen lecturas falsas en el sensor"],
+    ["e11", COMPLETO, "Servo · naranja", "<span class=pin>D44</span>", "", "naranja"],
+    ["e12", COMPLETO, "Servo · rojo y café", "salida del buck (+) y GND común", "nunca al 5 V del Mega: lo reinicia", "rojo"],
+  ]},
+  { n: 5, t: "Finales de carrera", p: "Contacto NC al pin de señal, común a GND. El borne de la shield no coincide con la ranura del motor: J1 va en la ranura X pero su final en Z+.", modos: COMPLETO, filas: [
+    ["f1", COMPLETO, "SW1 · J1", "borne <span class=pin>Z+</span> de la shield", "D11"],
+    ["f2", COMPLETO, "SW2 · J2", "borne <span class=pin>Y+</span>", "D10"],
+    ["f3", COMPLETO, "SW3 · J3", "borne <span class=pin>X+</span>", "D9"],
+    ["f4", COMPLETO, "SW4 · Z", "borne <span class=pin>CoolEn</span>", "A3"],
+  ]},
+  { n: 6, t: "Panel del operador", p: "Botones sin resistencia (INPUT_PULLUP). Cada LED con su 220 Ω.", modos: COMPLETO, filas: [
+    ["g1", COMPLETO, "START · NA", "<span class=pin>D26</span> y GND", ""],
+    ["g2", COMPLETO, "PARO · hongo NC", "<span class=pin>D28</span> y GND", "un cable suelto se lee como paro"],
+    ["g3", COMPLETO, "LED verde", "<span class=pin>D30</span> → 220 Ω → LED → GND", "", "verde"],
+    ["g4", COMPLETO, "LED amarillo", "<span class=pin>D32</span> → 220 Ω → LED → GND", "", "amarillo"],
+    ["g5", COMPLETO, "LED rojo", "<span class=pin>D34</span> → 220 Ω → LED → GND", "", "rojo"],
+    ["g6", COMPLETO, "Buzzer", "<span class=pin>D36</span> (+) y GND", ""],
+  ]},
+];
+
+// Conector doble: qué pin se usa en cada montaje
+const PINES = {
+  banco:    { "5V": "relé VCC", 22: "sensor", 24: "relé IN", GND: "relé GND" },
+  completo: { 22: "sensor", 24: "imán", 26: "START", 28: "PARO", 30: "LED ver.", 32: "LED am.", 34: "LED rojo", 36: "buzzer", 44: "servo" },
+};
+
+const KEY = "mathbot-conexiones-v1";
+let st = { modo: "banco", hechos: { banco: {}, completo: {} } };
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.hechos) st = { ...st, ...s }; } catch (e) {}
+const guardar = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+
+function dibujarConector() {
+  const usados = PINES[st.modo];
+  const cols = ["5V"]; for (let p = 22; p <= 52; p += 2) cols.push(p); cols.push("GND");
+  const W = 46, x0 = 64, yPar = 118, yImpar = 158, w = x0 * 2 + W * cols.length;
+  let s = `<svg viewBox="0 0 ${w} 210" role="img" aria-label="Conector doble del Mega con los pines usados resaltados">`;
+  s += `<rect x="${x0 - 8}" y="${yPar - 20}" width="${W * cols.length + 16}" height="${yImpar - yPar + 40}" rx="4" fill="none" stroke="var(--rule)"/>`;
+  cols.forEach((c, i) => {
+    const cx = x0 + W * i + W / 2;
+    const esPow = c === "5V", esGnd = c === "GND";
+    const filas = esPow || esGnd ? [[c, yPar], [c, yImpar]] : [[c, yPar], [c + 1, yImpar]];
+    filas.forEach(([pin, y], k) => {
+      const usado = k === 0 && usados[pin] !== undefined;
+      const fill = usado ? (esPow ? "var(--pinpow)" : esGnd ? "var(--pingnd)" : "var(--pinused)") : "none";
+      const stroke = usado ? fill : esPow ? "var(--pinpow)" : esGnd ? "var(--pingnd)" : "var(--pin)";
+      s += `<rect x="${cx - 9}" y="${y - 9}" width="18" height="18" rx="2" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`;
+      const num = esPow || esGnd ? (k === 0 ? c : "") : pin;
+      if (num !== "") s += `<text x="${cx}" y="${k === 0 ? y - 14 : y + 24}" text-anchor="middle" font-size="11" fill="${usado ? "var(--ink)" : "var(--muted)"}" font-weight="${usado ? 700 : 400}">${num}</text>`;
+    });
+    const lab = usados[c];
+    if (lab) {
+      const ly = i % 2 ? 50 : 70;
+      s += `<line x1="${cx}" y1="${ly + 5}" x2="${cx}" y2="${yPar - 26}" stroke="var(--accent)" stroke-width="1"/>`;
+      s += `<text x="${cx}" y="${ly}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--accent)">${lab}</text>`;
+    }
+  });
+  s += `<text x="${x0 - 14}" y="${yPar + 4}" text-anchor="end" font-size="10" fill="var(--muted)">pares</text>`;
+  s += `<text x="${x0 - 14}" y="${yImpar + 4}" text-anchor="end" font-size="10" fill="var(--muted)">impares</text>`;
+  s += `<text x="${x0}" y="20" font-size="11" fill="var(--muted)">extremo de 5 V</text>`;
+  s += `<text x="${w - x0}" y="20" text-anchor="end" font-size="11" fill="var(--muted)">extremo de GND</text>`;
+  s += `</svg>`;
+  document.getElementById("hdr").innerHTML = s;
+  document.getElementById("pinlist").innerHTML = cols.filter(c => usados[c] !== undefined)
+    .map(p => `<span><b>${typeof p === "number" ? "D" + p : p}</b> ${usados[p]}</span>`).join("")
+    + (st.modo === "completo" ? `<span><b>A8</b> divisor de 12 V (fila analógica)</span>` : "");
+}
+
+const COLOR = { cafe: "--w-cafe", azul: "--w-azul", negro: "--w-negro", naranja: "--w-naranja", rojo: "--w-rojo", verde: "--w-verde", amarillo: "--w-amarillo" };
+
+function dibujarBloques() {
+  const m = st.modo, hechos = st.hechos[m];
+  const html = BLOQUES.filter(b => !b.modos || b.modos.includes(m)).map(b => {
+    const filas = b.filas.filter(f => f[1].includes(m));
+    const n = filas.filter(f => hechos[f[0]]).length;
+    const trs = filas.map(([id, , desde, hasta, nota, col]) => {
+      const ok = !!hechos[id];
+      const dot = col ? `<i class="w" style="background:var(${COLOR[col]})"></i>` : "";
+      return `<tr class="${ok ? "hecho" : ""}"><td class="ck"><input type="checkbox" id="ck-${id}" data-id="${id}" ${ok ? "checked" : ""}></td>
+        <td class="desde"><label for="ck-${id}">${dot}${desde}</label></td><td class="hasta">${hasta}</td><td class="nota">${nota || ""}</td></tr>`;
+    }).join("");
+    return `<section class="card"><div class="card-h"><h2><b>${b.n}</b>${b.t}</h2>
+      <span class="count ${n === filas.length ? "done" : ""}">${n} / ${filas.length}</span><div style="flex-basis:100%"><p>${b.p}</p></div></div>
+      <div class="tbl"><table><thead><tr><th></th><th>Desde</th><th>Hasta</th><th>Nota</th></tr></thead><tbody>${trs}</tbody></table></div></section>`;
+  }).join("");
+  document.getElementById("bloques").innerHTML = html;
+  progreso();
+}
+
+function progreso() {
+  const m = st.modo, todas = BLOQUES.filter(b => !b.modos || b.modos.includes(m)).flatMap(b => b.filas.filter(f => f[1].includes(m)));
+  const n = todas.filter(f => st.hechos[m][f[0]]).length;
+  document.getElementById("progTxt").textContent = `${n} / ${todas.length}`;
+  document.getElementById("progFill").style.width = (todas.length ? 100 * n / todas.length : 0) + "%";
+}
+
+function pintar() {
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.modo === st.modo));
+  document.querySelectorAll("[data-solo]").forEach(el => el.hidden = el.dataset.solo !== st.modo);
+  dibujarConector();
+  dibujarBloques();
+}
+
+document.querySelector(".seg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  st.modo = b.dataset.modo; guardar(); pintar();
+});
+document.getElementById("bloques").addEventListener("change", e => {
+  const id = e.target.dataset.id; if (!id) return;
+  if (e.target.checked) st.hechos[st.modo][id] = true; else delete st.hechos[st.modo][id];
+  guardar(); dibujarBloques();
+});
+document.getElementById("reset").addEventListener("click", () => {
+  st.hechos[st.modo] = {}; guardar(); dibujarBloques();
+});
+pintar();
+</script>
+</body>
+</html>
