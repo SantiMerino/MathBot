@@ -17,7 +17,21 @@
     r [v]   traza la rosa a v mm/s (por defecto 25, máximo 60): va al centro, recorre los 3 pétalos
             y regresa al cero. "!" la detiene en seco (los drivers siguen energizados).
   ANTES: pon el brazo recto a mano (J1 = J2 = J3 = 0, todo estirado sobre +X, plumón al frente)
-  y manda "c". Ese cero es la única referencia: si no está bien alineado, la rosa sale corrida.
+  con el plumón LEVANTADO y manda "c". Ese cero es la única referencia: si no está bien alineado,
+  la rosa sale corrida. La rosa viaja con Z en 0 (levantado), al llegar al centro baja Z a la altura
+  de pintar, traza, sube a 0 y regresa.
+  Altura de pintar (una vez; queda guardada aunque se apague):
+    con el brazo en cero y "c" hecho, baja con g4 hasta que el plumón toque la mesa y manda "zp".
+    Luego regresa a 0 con el g4 contrario. "z" muestra la altura guardada; "z0" vuelve a la de fábrica.
+  Centro de la rosa (queda guardado aunque se apague):
+    rv          lleva el plumón (levantado) al centro guardado
+    g1 / g2     ajusta poco a poco hasta que el plumón quede sobre la marca de la hoja
+    rc          guarda esa posición como nuevo centro (J3 debe estar en 0)
+    rc x y      pone el centro en x, y mm a mano      rc0  vuelve al de fábrica
+  cfg           muestra toda la configuración en una línea: "NCFG k1 k2 k3 kz zp_mm cx cy"
+  Valores de fábrica = calibración del 27/11/2026: centro (234.3, -16.2) mm, plumón 23.50 mm.
+  Rutina de cada sesión: hoja en sus marcas, brazo recto sobre la cinta con el plumón arriba, "c", "rv",
+  baja con g4 hasta tocar el papel, "zp", "r". El centro solo se recalibra si se movió la hoja o el robot.
 
   Jog por joint (como un control: se mueve mientras sigas mandando la orden):
     +N [v]  /  -N [v]   mueve el motor N (1-4) hacia + o - a v pasos/s (por defecto 400, máximo 3000).
@@ -28,6 +42,12 @@
     l                   suelta los drivers (también se sueltan solos tras 30 s quietos)
   Mientras algo se mueve imprime "P j1 j2 j3 z" (grados y mm desde el arranque) 5 veces por segundo,
   y una vez más al detenerse. Es lo que se contó, no una medición: sin finales de carrera no hay home.
+
+  Calibración de pasos (sin volver a subir el código):
+    g N grados   gira el joint N exactamente esos grados (mm en Z) y se queda ahí: g1 30, g1 -30
+    k N valor    cambia los pasos por grado del joint N hasta reiniciar: k1 44.4444
+    k            muestra los valores actuales
+  Si pides g1 30 y el brazo gira G grados reales: nuevo = actual × 30 / G.
 
   Cabezal: sensor inductivo y electroimán con relé (solo D22 y D24, que la CNC Shield no usa).
   Funciona aunque la shield no tenga los 12 V: basta el Mega por USB y la fuente del imán.
@@ -51,10 +71,16 @@
   Con dos fuentes, sus (−) y el GND del Mega van unidos.
 */
 
+#include <EEPROM.h>
+
 const int EN = 8;  // LOW = drivers energizados
 const int STEP[4] = { 2, 3, 4, 12 };
 const int DIR[4] = { 5, 6, 7, 13 };
 const char *NOMBRE[4] = { "X (J1)", "Y (J2)", "Z (J3)", "A (Z)" };
+
+// true en el motor que gire al revés de la convención (+ = antihorario visto desde arriba)
+const bool INVERTIR[4] = { false, false, false, false };
+void dir(int i, bool positivo) { digitalWrite(DIR[i], positivo != INVERTIR[i] ? HIGH : LOW); }
 
 const int PASOS_VUELTA = 800;          // 200 sin jumpers, 3200 con MS1+MS2+MS3
 const float GRADOS_PRUEBA = 90;        // recorrido de la prueba en J1-J3 (grados del joint, no del motor)
@@ -64,8 +90,8 @@ const float V_MAX = 800;               // pasos/s de crucero (800 = 1 vuelta/s =
 const float V_MAX_Z = 200;             // pasos/s del eje Z (motor 4) cuando se prueba solo; más bajo = más lento
 const float ACEL = 2000;               // pasos/s²; más bajo = rampa más suave y larga
 
-// Jog: mismas relaciones que firmware/mathbot_mega (pasos por grado en J1-J3, por mm en Z).
-const float PASOS_UNIDAD[4] = { 44.4444, 35.5556, 10.0, 100.0 };
+// Pasos por grado en J1-J3 y por mm en Z. Se pueden cambiar en vivo con "k N valor" para calibrar.
+float PASOS_UNIDAD[4] = { 44.4444, 35.5556, 10.0, 100.0 };
 // Pasos de la prueba para el motor i: J1 4000, J2 3200, J3 900, Z 400.
 long pasosPrueba(int i) {
   return lround((i < 3 ? GRADOS_PRUEBA : MM_PRUEBA_Z) * PASOS_UNIDAD[i]);
@@ -185,7 +211,7 @@ void mover(byte mascara, bool adelante) {
     pasos[i] = (mascara & (1 << i)) ? pasosPrueba(i) : 0;
     acum[i] = 0;
     if (pasos[i] > total) total = pasos[i];
-    if (pasos[i]) digitalWrite(DIR[i], adelante ? HIGH : LOW);
+    if (pasos[i]) dir(i, adelante);
   }
   delayMicroseconds(5);
   for (long p = 0; p < total; p++) {
@@ -219,18 +245,149 @@ void prueba(byte mascara) {
   Serial.println(F("   listo, drivers libres"));
 }
 
+// ---------------------------------------------------------------- calibración: mover un joint N grados exactos
+// Mueve solo el motor i 'u' grados (mm en Z) según PASOS_UNIDAD y se queda ahí, energizado.
+void girarJoint(int i, float u) {
+  long pasos = lround(u * PASOS_UNIDAD[i]);
+  if (!pasos) return;
+  digitalWrite(EN, LOW);
+  energizados = true;
+  delay(20);
+  dir(i, pasos > 0);
+  delayMicroseconds(5);
+  long total = labs(pasos);
+  int8_t s = pasos > 0 ? 1 : -1;
+  Serial.print(F("   "));
+  Serial.print(NOMBRE[i]);
+  Serial.print(F(": "));
+  Serial.print(u, 1);
+  Serial.print(i < 3 ? F(" grados = ") : F(" mm = "));
+  Serial.print(pasos);
+  Serial.println(F(" pasos"));
+  for (long p = 0; p < total; p++) {
+    unsigned int medio = 500000.0 / velocidad(p, total, 400);  // lento para medir bien
+    digitalWrite(STEP[i], HIGH);
+    delayMicroseconds(medio);
+    digitalWrite(STEP[i], LOW);
+    delayMicroseconds(medio);
+    eje[i].pos += s;
+    if ((p & 31) == 0 && abortar()) { Serial.println(F("L PARO")); break; }
+  }
+  imprimirPosicion();
+  tQuieto = millis();
+}
+
+void imprimirPasosUnidad() {
+  Serial.print(F("L pasos por unidad: J1 "));
+  Serial.print(PASOS_UNIDAD[0], 4);
+  Serial.print(F(" | J2 "));
+  Serial.print(PASOS_UNIDAD[1], 4);
+  Serial.print(F(" | J3 "));
+  Serial.print(PASOS_UNIDAD[2], 4);
+  Serial.print(F(" | Z "));
+  Serial.println(PASOS_UNIDAD[3], 4);
+}
+
 // ---------------------------------------------------------------- prueba de la rosa (solo J1 y J2)
 // Geometría y rosa iguales a firmware/mathbot_mega (L1, L2, cabezal con el plumón a 55 mm de J3).
 const float L1 = 228.0, L2 = 144.0;            // mm
 const float RADIO_PLUMON = 55.0;               // 0 si el cabezal no está montado
 const float ROSA_A = 102.9, ROSA_K = 1.3552;
 const float ROSA_T0 = 5 * M_PI / 6, ROSA_T1 = 11 * M_PI / 6;
-const float ROSA_X = 185, ROSA_Y = 0, ROSA_ALFA = 180;   // centro (mm) y giro (grados)
+const float ROSA_X_DEF = 234.3, ROSA_Y_DEF = -16.2, ROSA_ALFA = 180;   // centro de fábrica (mm, calibrado 27/11) y giro (grados)
+float rosaX = ROSA_X_DEF, rosaY = ROSA_Y_DEF;                   // centro en uso (se guarda con rc)
 const float SEG_MM = 1.0;                      // largo de cada tramo recto
 const int ROSA_N = 1600;                       // muestras del parámetro t
 const float V_ROSA_DEF = 25, V_ROSA_MAX = 60;  // mm/s
 const float V_ACERCA = 600;                    // pasos/s al ir al centro y al volver al cero
 unsigned long tRosa;                           // micros() del siguiente paso del trazo
+const long ZPINTAR_DEF = 2350;                 // 23.50 mm (calibrado 27/11 sobre el papel); positivo = baja
+long zPintar = ZPINTAR_DEF;                    // pasos del motor 4 desde el cero hasta tocar el papel
+const int EEPROM_ZPINTAR = 0;                  // dirección en EEPROM (long + firma)
+const long FIRMA_Z = 0x5A50;
+
+void guardarZPintar() {
+  EEPROM.put(EEPROM_ZPINTAR, zPintar);
+  EEPROM.put(EEPROM_ZPINTAR + sizeof(long), FIRMA_Z);
+}
+
+void cargarZPintar() {
+  long firma;
+  EEPROM.get(EEPROM_ZPINTAR + sizeof(long), firma);
+  if (firma == FIRMA_Z) EEPROM.get(EEPROM_ZPINTAR, zPintar);
+  else zPintar = ZPINTAR_DEF;
+}
+
+const int EEPROM_CENTRO = 16;                  // rosaX, rosaY (float) + firma
+const long FIRMA_C = 0x5243;
+
+void guardarCentro() {
+  EEPROM.put(EEPROM_CENTRO, rosaX);
+  EEPROM.put(EEPROM_CENTRO + sizeof(float), rosaY);
+  EEPROM.put(EEPROM_CENTRO + 2 * sizeof(float), FIRMA_C);
+}
+
+void cargarCentro() {
+  long firma;
+  EEPROM.get(EEPROM_CENTRO + 2 * sizeof(float), firma);
+  if (firma == FIRMA_C) {
+    EEPROM.get(EEPROM_CENTRO, rosaX);
+    EEPROM.get(EEPROM_CENTRO + sizeof(float), rosaY);
+  } else { rosaX = ROSA_X_DEF; rosaY = ROSA_Y_DEF; }
+}
+
+void imprimirCentro() {
+  Serial.print(F("L centro de la rosa: x "));
+  Serial.print(rosaX, 1);
+  Serial.print(F(" mm, y "));
+  Serial.print(rosaY, 1);
+  Serial.println(F(" mm"));
+}
+
+// Toda la configuración en una línea, fácil de leer para el panel: NCFG k1 k2 k3 kz zp_mm cx cy
+void imprimirCfg() {
+  Serial.print(F("NCFG"));
+  for (int i = 0; i < 4; i++) { Serial.print(' '); Serial.print(PASOS_UNIDAD[i], 4); }
+  Serial.print(' '); Serial.print(zPintar / PASOS_UNIDAD[3], 2);
+  Serial.print(' '); Serial.print(rosaX, 1);
+  Serial.print(' '); Serial.println(rosaY, 1);
+}
+
+// Dónde está el plumón según los pasos contados (J3 en 0). mm.
+void posicionPlumon(float &x, float &y) {
+  float a = radians(eje[0].pos / PASOS_UNIDAD[0]);
+  float b = radians(eje[1].pos / PASOS_UNIDAD[1]);
+  float le = L2 + RADIO_PLUMON;
+  x = L1 * cos(a) + le * cos(a + b);
+  y = L1 * sin(a) + le * sin(a + b);
+}
+
+void imprimirZPintar() {
+  Serial.print(F("L altura de pintar: "));
+  if (!zPintar) { Serial.println(F("sin guardar (la rosa no mueve Z)")); return; }
+  Serial.print(zPintar / PASOS_UNIDAD[3], 2);
+  Serial.println(F(" mm desde el cero"));
+}
+
+// Lleva Z (motor 4) a 'obj' pasos con rampa, lento.
+bool irZ(long obj) {
+  long dd = obj - eje[3].pos;
+  if (!dd) return true;
+  dir(3, dd >= 0);
+  delayMicroseconds(5);
+  long total = labs(dd);
+  int8_t s = dd >= 0 ? 1 : -1;
+  for (long p = 0; p < total; p++) {
+    unsigned int medio = 500000.0 / velocidad(p, total, V_MAX_Z);
+    digitalWrite(STEP[3], HIGH);
+    delayMicroseconds(medio);
+    digitalWrite(STEP[3], LOW);
+    delayMicroseconds(medio);
+    eje[3].pos += s;
+    if ((p & 31) == 0 && abortar()) return false;
+  }
+  return true;
+}
 
 bool abortar() {
   atenderCabezal();
@@ -257,8 +414,8 @@ void rosaPunto(float t, float &x, float &y) {
   float r = cos(3 * t);
   float xl = -ROSA_A * r * cos(t);
   float yl = -ROSA_A * ROSA_K * r * sin(t);
-  x = ROSA_X + ca * xl - sa * yl;
-  y = ROSA_Y + sa * xl + ca * yl;
+  x = rosaX + ca * xl - sa * yl;
+  y = rosaY + sa * xl + ca * yl;
 }
 
 // IK del plumón con el codo en theta2 negativo (como mathbot_mega). Grados.
@@ -281,7 +438,7 @@ bool irArticular(const long obj[3]) {
     s[i] = dd >= 0 ? 1 : -1;
     d[i] = labs(dd);
     if (d[i] > total) total = d[i];
-    digitalWrite(DIR[i], dd >= 0 ? HIGH : LOW);
+    dir(i, dd >= 0);
   }
   delayMicroseconds(5);
   for (long p = 0; p < total; p++) {
@@ -310,7 +467,7 @@ bool tramo(const long obj[3], float T) {
     s[i] = dd >= 0 ? 1 : -1;
     d[i] = labs(dd);
     if (d[i] > n) n = d[i];
-    digitalWrite(DIR[i], dd >= 0 ? HIGH : LOW);
+    dir(i, dd >= 0);
   }
   if (!n) return true;
   unsigned long dt = T * 1e6 / n;
@@ -374,8 +531,19 @@ void rosa(float v) {
   rosaPunto(ROSA_T0, x, y);
   ik(x, y, t1, t2);
   long inicio[3] = { lround(t1 * PASOS_UNIDAD[0]), lround(t2 * PASOS_UNIDAD[1]), 0 };  // J3 = 0: plumón al frente
-  Serial.println(F("   al centro de la rosa..."));
-  bool ok = irArticular(inicio);
+  bool ok = true;
+  if (zPintar) {
+    Serial.println(F("   plumon arriba..."));
+    ok = irZ(0);
+  } else Serial.println(F("L sin altura de pintar guardada: Z no se mueve (ver zp)"));
+  if (ok) {
+    Serial.println(F("   al centro de la rosa..."));
+    ok = irArticular(inicio);
+  }
+  if (ok && zPintar) {
+    Serial.println(F("   bajando plumon..."));
+    ok = irZ(zPintar);
+  }
   if (ok) ok = esperar(500);
   if (ok) {
     Serial.println(F("   trazando..."));
@@ -389,6 +557,10 @@ void rosa(float v) {
     }
   }
   if (ok) ok = esperar(500);
+  if (ok && zPintar) {
+    Serial.println(F("   subiendo plumon..."));
+    ok = irZ(0);
+  }
   if (ok) {
     Serial.println(F("   regreso al cero..."));
     const long cero[3] = { 0, 0, 0 };
@@ -430,7 +602,7 @@ void atenderEje(int i, unsigned long ahora) {
   if (!e.sentido) {
     if (!e.objetivo) return;
     if (!energizados) { digitalWrite(EN, LOW); energizados = true; delay(2); }
-    digitalWrite(DIR[i], e.objetivo > 0 ? HIGH : LOW);
+    dir(i, e.objetivo > 0);
     delayMicroseconds(5);
     e.sentido = e.objetivo;
     e.vel = min(V_INICIO, e.vObj);
@@ -499,6 +671,77 @@ void ejecutar(char *s) {
     return;
   }
 
+  // calibración: "g N grados" gira el joint N esos grados y se queda; "k N valor" cambia sus pasos por grado
+  if (s[0] == 'g' && s[1] >= '1' && s[1] <= '4') {
+    if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
+    float u = atof(s + 2);
+    if (u == 0 || fabs(u) > 180) { Serial.println(F("L usa g N grados, por ejemplo g1 30 o g1 -30 (max 180)")); return; }
+    girarJoint(s[1] - '1', u);
+    return;
+  }
+  if (s[0] == 'k') {
+    if (s[1] >= '1' && s[1] <= '4') {
+      float v = atof(s + 2);
+      if (v < 1 || v > 1000) { Serial.println(F("L usa k N valor, por ejemplo k1 44.4444")); return; }
+      PASOS_UNIDAD[s[1] - '1'] = v;
+    }
+    imprimirPasosUnidad();
+    imprimirCfg();
+    return;
+  }
+
+  // centro de la rosa: "rv" va al centro, "rc" lo guarda donde está el plumón, "rc x y" a mano, "rc0" de fábrica
+  if (!strcmp(s, "rv")) {
+    if (algoSeMueve()) { Serial.println(F("L espera a que se detenga")); return; }
+    float t1, t2;
+    if (!ik(rosaX, rosaY, t1, t2)) { Serial.println(F("L el centro guardado esta fuera de alcance")); return; }
+    digitalWrite(EN, LOW);
+    energizados = true;
+    delay(50);
+    long obj[3] = { lround(t1 * PASOS_UNIDAD[0]), lround(t2 * PASOS_UNIDAD[1]), 0 };
+    Serial.println(F("   al centro de la rosa (plumon arriba)..."));
+    bool ok = irZ(0);
+    if (ok) ok = irArticular(obj);
+    imprimirCentro();
+    imprimirPosicion();
+    tQuieto = millis();
+    return;
+  }
+  if (!strcmp(s, "rc0")) { rosaX = ROSA_X_DEF; rosaY = ROSA_Y_DEF; guardarCentro(); imprimirCentro(); imprimirCfg(); return; }
+  if (s[0] == 'r' && s[1] == 'c' && (s[2] == 0 || s[2] == ' ')) {
+    if (algoSeMueve()) { Serial.println(F("L espera a que se detenga")); return; }
+    float x, y;
+    if (s[2] == ' ') {
+      char *fin;
+      x = strtod(s + 3, &fin);
+      y = strtod(fin, NULL);
+    } else {
+      if (eje[2].pos) { Serial.println(F("L pon J3 en 0 antes de guardar el centro")); return; }
+      posicionPlumon(x, y);
+    }
+    float t1, t2;
+    if (!ik(x, y, t1, t2)) { Serial.println(F("L ese punto esta fuera de alcance")); return; }
+    rosaX = x; rosaY = y;
+    guardarCentro();
+    imprimirCentro();
+    imprimirCfg();
+    return;
+  }
+
+  // altura de pintar: "zp" guarda la posición actual de Z, "z" la muestra, "z0" la borra
+  if (!strcmp(s, "zp")) {
+    if (algoSeMueve()) { Serial.println(F("L espera a que se detenga")); return; }
+    if (!eje[3].pos) { Serial.println(F("L baja primero con g4 hasta tocar la mesa")); return; }
+    zPintar = eje[3].pos;
+    guardarZPintar();
+    imprimirZPintar();
+    imprimirCfg();
+    return;
+  }
+  if (!strcmp(s, "z0")) { zPintar = ZPINTAR_DEF; guardarZPintar(); imprimirZPintar(); return; }
+  if (!strcmp(s, "cfg")) { imprimirCfg(); return; }
+  if (!strcmp(s, "z")) { imprimirZPintar(); return; }
+
   if (s[0] == 'r' && (s[1] == 0 || s[1] == ' ')) {
     if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
     float v = atof(s + 1);
@@ -555,6 +798,13 @@ void setup() {
   Serial.println(F("1 X | 2 Y | 3 Z | 4 A | juntos: 12, 123, 1234... | t = 123"));
   Serial.println(F("JOG +N/-N [pasos/s] cada <400 ms | xN frena N | s frena todo | ! paro | c cero | p posicion | l suelta"));
   Serial.println(F("L cabezal: e [s] enciende el iman (max 10 s) | a apaga | m estado | sensor en D22, rele en D24"));
+  Serial.println(F("L calibrar: g N grados gira el joint N y se queda | k N valor cambia sus pasos por grado | k muestra"));
+  imprimirPasosUnidad();
+  cargarZPintar();
+  imprimirZPintar();
+  cargarCentro();
+  imprimirCentro();
+  imprimirCfg();
   estadoCabezal();
 }
 
@@ -577,4 +827,4 @@ void loop() {
     energizados = false;
     Serial.println(F("L drivers libres (30 s sin moverse)"));
   }
-}
+}
