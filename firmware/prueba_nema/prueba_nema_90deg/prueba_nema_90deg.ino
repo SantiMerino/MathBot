@@ -33,6 +33,32 @@
   Rutina de cada sesión: hoja en sus marcas, brazo recto sobre la cinta con el plumón arriba, "c", "rv",
   baja con g4 hasta tocar el papel, "zp", "r". El centro solo se recalibra si se movió la hoja o el robot.
 
+  Imantacion: barrido exploratorio con el sensor + recogida con el electroiman (J1, J2, J3 y Z).
+    b [v]   barrido: pone el SENSOR al frente (J3 = +120), lleva el brazo al radio guardado, baja a la
+            altura de barrido y gira SOLO J1 para barrer de -ba a +ba grados DE MESA (medidos desde +X,
+            la direccion del cero) a v grados/s (por defecto 8, maximo 30). J1 no es el rumbo de la
+            herramienta: con el codo doblado hay un desfase fijo que el firmware resta.
+            Con J2 quieto la punta describe un arco de radio constante centrado en la base: ese es el
+            semicirculo. Cada vez que el sensor entra y sale del metal guarda el PUNTO MEDIO como
+            waypoint y lo manda: "NWP n x y" (hasta 6). Cada barrido borra la lista anterior.
+    w       lista los waypoints      w0  los borra
+    i [n]   recoge el waypoint n (por defecto el 1): pone el ELECTROIMAN al frente (J3 = -120) sobre
+            el mismo punto (J1 y J2 no cambian: las tres herramientas estan a 55 mm de J3, asi que al
+            poner J3 = -phi la herramienta cae en la linea del brazo 2 y la IK es la misma), baja a la
+            altura de agarre, enciende el iman, sube, va al destino, baja, lo suelta y sube.
+    bi      barrido y luego recoge todos los waypoints, uno por uno.
+  Calibracion (queda guardada aunque se apague; "pcfg" la muestra: NPCFG ziman zexpl radio ang dx dy):
+    ic      con el brazo en cero y "c" hecho, baja con g4 hasta que el iman toque el objeto y manda ic
+    bc      igual pero ~5 mm mas arriba: es la altura a la que barre el sensor (detecta a 8 mm)
+    br mm   radio del arco (fabrica 250)        ba grados  medio barrido (fabrica 60, o sea 120 en total)
+    pd x y  donde se suelta el objeto (fabrica 95, 265: la bandeja; CALIBRENLO)  pdc  usa donde este
+    b0      vuelve todo a fabrica
+  Rutina: "c" con el brazo recto, calibra ic y bc una vez, pon el objeto metalico dentro del arco y manda
+  "b". Si el sensor lo vio, "i 1" lo lleva al destino. "!" para todo y apaga el iman (el objeto se cae).
+  OJO: el iman y el sensor comparten el rele (nunca los dos a la vez). Mientras el iman carga el objeto
+  tiene 25 s de tope duro; si la rutina tarda mas, se apaga sola y el objeto se suelta donde este.
+  El arco barre un area grande: despeja todo lo que no sea el objeto antes de mandar "b".
+
   Jog por joint (como un control: se mueve mientras sigas mandando la orden):
     +N [v]  /  -N [v]   mueve el motor N (1-4) hacia + o - a v pasos/s (por defecto 400, máximo 3000).
                         Hay que repetirla cada < 400 ms; si deja de llegar, el motor frena solo.
@@ -130,6 +156,8 @@ bool imanOn = false;
 unsigned long tImanOn = 0, tImanDur = 0, tImanOff = 0;
 int sensorCrudo = HIGH, sensorEstable = HIGH;
 unsigned long tSensorCambio = 0;
+long sensorPosFlanco = 0;    // eje[0].pos (pasos de J1) en el instante del flanco CRUDO: el filtro no desplaza el punto
+bool sensorFlanco = false;   // hay un cambio estable sin atender (lo consume el barrido)
 
 void rele(bool on) { digitalWrite(PIN_RELE, on == RELE_ACTIVO_LOW ? LOW : HIGH); }
 
@@ -145,23 +173,26 @@ void imanApagar(const __FlashStringHelper *por) {
   Serial.println(')');
 }
 
-void imanEncender(unsigned long ms) {
-  if (imanOn) { Serial.println(F("L iman ya encendido (a para apagar)")); return; }
+bool imanEncenderT(unsigned long ms, unsigned long tope) {
+  if (imanOn) { Serial.println(F("L iman ya encendido (a para apagar)")); return false; }
   unsigned long desde = millis() - tImanOff;
   if (tImanOff && desde < IMAN_DESCANSO_MS) {
     Serial.print(F("L iman: espera "));
     Serial.print((IMAN_DESCANSO_MS - desde) / 1000.0, 1);
     Serial.println(F(" s de descanso"));
-    return;
+    return false;
   }
-  tImanDur = min(ms, IMAN_MAX_MS);
+  tImanDur = min(ms, tope);
   rele(true);
   imanOn = true;
   tImanOn = millis();
   Serial.print(F("L iman ON "));
   Serial.print(tImanDur / 1000.0, 1);
   Serial.println(SENSOR_POR_NC ? F(" s (sensor sin energia)") : F(" s"));
+  return true;
 }
+
+void imanEncender(unsigned long ms) { imanEncenderT(ms, IMAN_MAX_MS); }
 
 bool sensorAlimentado() {
   return !SENSOR_POR_NC || (!imanOn && millis() - tImanOff >= SENSOR_ARRANQUE_MS);
@@ -171,10 +202,11 @@ bool sensorAlimentado() {
 void atenderCabezal() {
   if (imanOn && millis() - tImanOn >= tImanDur) imanApagar(F("tiempo"));
   int l = digitalRead(PIN_SENSOR);
-  if (l != sensorCrudo) { sensorCrudo = l; tSensorCambio = millis(); }
+  if (l != sensorCrudo) { sensorCrudo = l; tSensorCambio = millis(); sensorPosFlanco = eje[0].pos; }
   if (!sensorAlimentado()) return;  // sin energía o arrancando: su lectura no vale
   if (sensorCrudo != sensorEstable && millis() - tSensorCambio >= SENSOR_FILTRO_MS) {
     sensorEstable = sensorCrudo;
+    sensorFlanco = true;
     Serial.println(sensorEstable == LOW ? F("L sensor: METAL") : F("L sensor: sin metal"));
   }
 }
@@ -369,8 +401,8 @@ void imprimirZPintar() {
   Serial.println(F(" mm desde el cero"));
 }
 
-// Lleva Z (motor 4) a 'obj' pasos con rampa, lento.
-bool irZ(long obj) {
+// Lleva Z (motor 4) a 'obj' pasos con rampa, a vMax pasos/s.
+bool irZv(long obj, float vMax) {
   long dd = obj - eje[3].pos;
   if (!dd) return true;
   dir(3, dd >= 0);
@@ -378,7 +410,7 @@ bool irZ(long obj) {
   long total = labs(dd);
   int8_t s = dd >= 0 ? 1 : -1;
   for (long p = 0; p < total; p++) {
-    unsigned int medio = 500000.0 / velocidad(p, total, V_MAX_Z);
+    unsigned int medio = 500000.0 / velocidad(p, total, vMax);
     digitalWrite(STEP[3], HIGH);
     delayMicroseconds(medio);
     digitalWrite(STEP[3], LOW);
@@ -388,6 +420,8 @@ bool irZ(long obj) {
   }
   return true;
 }
+
+bool irZ(long obj) { return irZv(obj, V_MAX_Z); }
 
 bool abortar() {
   atenderCabezal();
@@ -572,6 +606,249 @@ void rosa(float v) {
   reportar = true;
 }
 
+// ---------------------------------------------------------------- barrido exploratorio + pick & place
+// El cabezal lleva las tres herramientas a 55 mm del eje de J3: plumon en phi 0, electroiman en 120,
+// sensor en 240. Poniendo J3 = -phi la herramienta queda sobre la linea del brazo 2, asi que la MISMA
+// IK del plumon (le = L2 + 55) vale para las tres: para un (x, y) dado J1 y J2 no cambian al cambiar
+// de herramienta, solo gira J3. Por eso el objeto que ve el sensor se recoge sin recalcular nada.
+const float PHI_SENSOR = 120.0;    // J3 en grados que pone el sensor al frente
+const float PHI_IMAN = -120.0;     // J3 que pone el electroiman al frente
+const float V_Z_PICK = 700;        // pasos/s de Z en la rutina del iman (7 mm/s): con V_MAX_Z no daria tiempo
+const unsigned long IMAN_PICK_MAX_MS = 25000;  // tope duro del iman mientras carga el objeto
+
+const int MAX_WP = 6;
+struct Wp { float x, y; };
+Wp wp[MAX_WP];
+int nWp = 0;
+
+// Valores de fabrica del bloque; todo se guarda en la EEPROM (direccion 32).
+const float BARR_RADIO_DEF = 250.0;   // mm desde el eje de J1 (el arco es un circulo centrado en la base)
+const float BARR_ANG_DEF = 60.0;      // el barrido va de -ANG a +ANG en J1
+const float BARR_V_DEF = 8, BARR_V_MAX = 30;   // grados/s de J1
+const float DEST_X_DEF = 95.0, DEST_Y_DEF = 265.0;    // bandeja del proyecto; queda fuera del arco (CALIBRAR con pd)
+const long ZEXPL_MARGEN_DEF = 500;    // el barrido pasa 5 mm sobre la altura de agarre
+const long ZIMAN_OFFSET_DEF = 1000;   // el iman sobresale 10 mm menos que el plumon: baja 10 mm mas
+
+float barrRadio = BARR_RADIO_DEF, barrAng = BARR_ANG_DEF;
+float destX = DEST_X_DEF, destY = DEST_Y_DEF;
+long zIman = 0, zExplora = 0;         // pasos de Z desde el cero (0 = sin calibrar)
+
+const int EEPROM_PICK = 32;           // zIman, zExplora, barrRadio, barrAng, destX, destY + firma
+const long FIRMA_P = 0x5049;
+
+void guardarPick() {
+  int d = EEPROM_PICK;
+  EEPROM.put(d, zIman);        d += sizeof(long);
+  EEPROM.put(d, zExplora);     d += sizeof(long);
+  EEPROM.put(d, barrRadio);    d += sizeof(float);
+  EEPROM.put(d, barrAng);      d += sizeof(float);
+  EEPROM.put(d, destX);        d += sizeof(float);
+  EEPROM.put(d, destY);        d += sizeof(float);
+  EEPROM.put(d, FIRMA_P);
+}
+
+void valoresPickFabrica() {
+  barrRadio = BARR_RADIO_DEF; barrAng = BARR_ANG_DEF;
+  destX = DEST_X_DEF; destY = DEST_Y_DEF;
+  zIman = zPintar ? zPintar + ZIMAN_OFFSET_DEF : 0;      // el iman queda 10 mm mas abajo que el plumon
+  zExplora = zIman ? zIman - ZEXPL_MARGEN_DEF : 0;
+}
+
+void cargarPick() {
+  long firma;
+  EEPROM.get(EEPROM_PICK + 2 * (int)sizeof(long) + 4 * (int)sizeof(float), firma);
+  if (firma != FIRMA_P) { valoresPickFabrica(); return; }
+  int d = EEPROM_PICK;
+  EEPROM.get(d, zIman);        d += sizeof(long);
+  EEPROM.get(d, zExplora);     d += sizeof(long);
+  EEPROM.get(d, barrRadio);    d += sizeof(float);
+  EEPROM.get(d, barrAng);      d += sizeof(float);
+  EEPROM.get(d, destX);        d += sizeof(float);
+  EEPROM.get(d, destY);
+}
+
+// Una linea para el panel: NPCFG ziman_mm zexpl_mm radio semiang destx desty
+void imprimirPCfg() {
+  Serial.print(F("NPCFG "));
+  Serial.print(zIman / PASOS_UNIDAD[3], 2);
+  Serial.print(' '); Serial.print(zExplora / PASOS_UNIDAD[3], 2);
+  Serial.print(' '); Serial.print(barrRadio, 1);
+  Serial.print(' '); Serial.print(barrAng, 1);
+  Serial.print(' '); Serial.print(destX, 1);
+  Serial.print(' '); Serial.println(destY, 1);
+}
+
+void imprimirWp(int i) {
+  Serial.print(F("NWP "));
+  Serial.print(i + 1);
+  Serial.print(' '); Serial.print(wp[i].x, 1);
+  Serial.print(' '); Serial.println(wp[i].y, 1);
+}
+
+void imprimirWps() {
+  if (!nWp) { Serial.println(F("NWP0")); Serial.println(F("L sin waypoints: manda b para barrer")); return; }
+  for (int i = 0; i < nWp; i++) imprimirWp(i);
+}
+
+// J2 que pone la herramienta a 'r' mm del eje de J1 (codo negativo, igual que la rosa).
+bool j2DeRadio(float r, float &t2) {
+  float le = L2 + RADIO_PLUMON;
+  float c2 = (r * r - L1 * L1 - le * le) / (2 * L1 * le);
+  if (c2 < -1 || c2 > 1) return false;
+  t2 = degrees(-acos(c2));
+  return t2 >= -150 && t2 <= 150;
+}
+
+// Rumbo de la herramienta (grados desde +X, visto desde la base) cuando J1 = 0, con J2 en t2.
+// J1 NO es el rumbo: con el codo doblado hay un desfase fijo. El arco se centra en +X restandolo,
+// asi "ba 60" barre de -60 a +60 grados de MESA, no de J1.
+float desfaseHerr(float t2) {
+  float le = L2 + RADIO_PLUMON;
+  float b = radians(t2);
+  return degrees(atan2(le * sin(b), L1 + le * cos(b)));
+}
+
+// Extremos del barrido en pasos de J1 para el radio r y el medio angulo a; false si J1 se pasaria de +-150.
+bool arcoJ1(float r, float a, long &ini, long &fin) {
+  float t2;
+  if (!j2DeRadio(r, t2)) return false;
+  float off = desfaseHerr(t2);
+  float j1a = -a - off, j1b = a - off;
+  if (fabs(j1a) > 150 || fabs(j1b) > 150) return false;
+  ini = lround(j1a * PASOS_UNIDAD[0]);
+  fin = lround(j1b * PASOS_UNIDAD[0]);
+  return true;
+}
+
+// Guarda el centro del objeto: 'pasosJ1' es el punto medio entre el flanco de entrada y el de salida.
+void registrarWp(long pasosJ1) {
+  if (nWp >= MAX_WP) { Serial.println(F("L lista de waypoints llena")); return; }
+  float a = radians(pasosJ1 / PASOS_UNIDAD[0]);
+  float b = radians(eje[1].pos / PASOS_UNIDAD[1]);
+  float le = L2 + RADIO_PLUMON;
+  wp[nWp].x = L1 * cos(a) + le * cos(a + b);
+  wp[nWp].y = L1 * sin(a) + le * sin(a + b);
+  nWp++;
+  imprimirWp(nWp - 1);
+}
+
+// Gira SOLO J1 hasta 'obj' a vMax pasos/s. Con J2 quieto la herramienta describe un arco de radio
+// constante centrado en la base, que es el semicirculo exploratorio. Lee el sensor en cada paso.
+bool barrerJ1(long obj, float vMax, bool registrar) {
+  long dd = obj - eje[0].pos;
+  if (!dd) return true;
+  dir(0, dd >= 0);
+  delayMicroseconds(5);
+  long total = labs(dd);
+  int8_t sg = dd >= 0 ? 1 : -1;
+  bool enMetal = (sensorEstable == LOW);
+  long posEntra = eje[0].pos;
+  sensorFlanco = false;
+  for (long p = 0; p < total; p++) {
+    unsigned int medio = 500000.0 / velocidad(p, total, vMax);
+    digitalWrite(STEP[0], HIGH);
+    delayMicroseconds(medio);
+    digitalWrite(STEP[0], LOW);
+    delayMicroseconds(medio);
+    eje[0].pos += sg;
+    atenderCabezal();
+    if (registrar && sensorFlanco) {
+      sensorFlanco = false;
+      if (sensorEstable == LOW) { posEntra = sensorPosFlanco; enMetal = true; }
+      else if (enMetal) { registrarWp((posEntra + sensorPosFlanco) / 2); enMetal = false; }
+    }
+    if ((p & 31) == 0) {
+      if (Serial.available() && Serial.peek() == '!') { Serial.read(); imanApagar(F("paro")); return false; }
+      if (millis() - tReporte >= REPORTE_MS) { tReporte = millis(); imprimirPosicion(); }
+    }
+  }
+  if (registrar && enMetal) registrarWp((posEntra + eje[0].pos) / 2);   // el objeto seguia bajo el sensor
+  return true;
+}
+
+// Lleva la herramienta que esta en 'phiJ3' al punto (x, y) con J1, J2 y J3 a la vez.
+bool llevarHerramienta(float x, float y, float phiJ3) {
+  float t1, t2;
+  if (!ik(x, y, t1, t2)) {
+    Serial.print(F("L fuera de alcance: "));
+    Serial.print(x, 0); Serial.print(F(", ")); Serial.println(y, 0);
+    return false;
+  }
+  long obj[3] = { lround(t1 * PASOS_UNIDAD[0]), lround(t2 * PASOS_UNIDAD[1]), lround(phiJ3 * PASOS_UNIDAD[2]) };
+  return irArticular(obj);
+}
+
+// Barrido: J3 al sensor, J2 al radio pedido, Z a la altura de barrido y J1 de -barrAng a +barrAng.
+void barrido(float vGrados) {
+  if (!zExplora) { Serial.println(F("L sin altura de barrido: baja con g4 hasta 5 mm sobre la mesa y manda bc")); return; }
+  float t2;
+  long j1Ini, j1Fin;
+  if (!j2DeRadio(barrRadio, t2)) { Serial.print(F("L radio de barrido fuera de alcance: ")); Serial.println(barrRadio, 0); return; }
+  if (!arcoJ1(barrRadio, barrAng, j1Ini, j1Fin)) { Serial.println(F("L ese arco se sale del rango de J1 (+-150): baja ba o cambia br)")); return; }
+  nWp = 0;
+  Serial.println(F("NWP0"));
+  if (imanOn) imanApagar(F("barrido"));
+  digitalWrite(EN, LOW);
+  energizados = true;
+  delay(100);
+  Serial.println(F("   subiendo el cabezal..."));
+  bool ok = irZv(0, V_Z_PICK);
+  if (ok) {
+    Serial.println(F("   al inicio del arco (sensor al frente)..."));
+    long ini[3] = { j1Ini, lround(t2 * PASOS_UNIDAD[1]), lround(PHI_SENSOR * PASOS_UNIDAD[2]) };
+    ok = irArticular(ini);
+  }
+  if (ok) { Serial.println(F("   bajando a la altura de barrido...")); ok = irZv(zExplora, V_Z_PICK); }
+  while (ok && !sensorAlimentado()) ok = esperar(100);   // el sensor acaba de recuperar la energia
+  if (ok) ok = esperar(300);
+  if (ok) {
+    Serial.print(F("   barriendo "));
+    Serial.print(2 * barrAng, 0);
+    Serial.print(F(" grados a r = "));
+    Serial.print(barrRadio, 0);
+    Serial.println(F(" mm..."));
+    ok = barrerJ1(j1Fin, constrain(vGrados * PASOS_UNIDAD[0], 50.0, (double)V_MAX), true);
+  }
+  if (ok) ok = irZv(0, V_Z_PICK);
+  if (ok) {
+    Serial.print(F("   barrido terminado: "));
+    Serial.print(nWp);
+    Serial.println(F(" objeto(s)"));
+    imprimirWps();
+  } else Serial.println(F("L PARO: barrido detenido"));
+  tQuieto = millis();
+  reportar = true;
+}
+
+// Pick & place del waypoint n (1..nWp): iman al frente, baja, agarra, lleva al destino y suelta.
+bool recoger(int n) {
+  if (n < 1 || n > nWp) { Serial.println(F("L no hay ese waypoint (b para barrer, w para verlos)")); return false; }
+  if (!zIman) { Serial.println(F("L sin altura de agarre: baja con g4 hasta la mesa y manda ic")); return false; }
+  float t1, t2;
+  if (!ik(destX, destY, t1, t2)) { Serial.println(F("L el destino esta fuera de alcance (pd x y)")); return false; }
+  digitalWrite(EN, LOW);
+  energizados = true;
+  delay(100);
+  Serial.print(F("   recogiendo el waypoint "));
+  Serial.println(n);
+  bool ok = irZv(0, V_Z_PICK);
+  if (ok) { Serial.println(F("   sobre el objeto (electroiman al frente)...")); ok = llevarHerramienta(wp[n - 1].x, wp[n - 1].y, PHI_IMAN); }
+  if (ok) { Serial.println(F("   bajando...")); ok = irZv(zIman, V_Z_PICK); }
+  while (ok && tImanOff && millis() - tImanOff < IMAN_DESCANSO_MS) ok = esperar(50);   // descanso del iman
+  if (ok) ok = imanEncenderT(IMAN_PICK_MAX_MS, IMAN_PICK_MAX_MS);
+  if (ok) ok = esperar(400);
+  if (ok) { Serial.println(F("   levantando con el objeto...")); ok = irZv(0, V_Z_PICK); }
+  if (ok) { Serial.println(F("   al destino...")); ok = llevarHerramienta(destX, destY, PHI_IMAN); }
+  if (ok) { Serial.println(F("   bajando al destino...")); ok = irZv(zIman, V_Z_PICK); }
+  imanApagar(F("suelta"));
+  if (ok) ok = esperar(400);
+  if (ok) { Serial.println(F("   subiendo...")); ok = irZv(0, V_Z_PICK); }
+  Serial.println(ok ? F("   listo") : F("L PARO: rutina detenida (si llevaba el objeto, se solto)"));
+  tQuieto = millis();
+  reportar = true;
+  return ok;
+}
+
 // ---------------------------------------------------------------- jog
 bool algoSeMueve() {
   for (int i = 0; i < 4; i++)
@@ -742,6 +1019,89 @@ void ejecutar(char *s) {
   if (!strcmp(s, "cfg")) { imprimirCfg(); return; }
   if (!strcmp(s, "z")) { imprimirZPintar(); return; }
 
+  // ---- barrido exploratorio y pick & place (ver la cabecera)
+  if (!strcmp(s, "w")) { imprimirWps(); return; }
+  if (!strcmp(s, "w0")) { nWp = 0; Serial.println(F("NWP0")); Serial.println(F("L waypoints borrados")); return; }
+  if (!strcmp(s, "pcfg")) { imprimirPCfg(); return; }
+  if (!strcmp(s, "bc")) {
+    if (algoSeMueve()) { Serial.println(F("L espera a que se detenga")); return; }
+    if (!eje[3].pos) { Serial.println(F("L baja primero con g4 (el sensor debe pasar ~5 mm sobre el objeto)")); return; }
+    zExplora = eje[3].pos;
+    guardarPick();
+    imprimirPCfg();
+    return;
+  }
+  if (!strcmp(s, "ic")) {
+    if (algoSeMueve()) { Serial.println(F("L espera a que se detenga")); return; }
+    if (!eje[3].pos) { Serial.println(F("L baja primero con g4 hasta que el iman toque el objeto")); return; }
+    zIman = eje[3].pos;
+    guardarPick();
+    imprimirPCfg();
+    return;
+  }
+  if (!strcmp(s, "b0")) { valoresPickFabrica(); guardarPick(); imprimirPCfg(); return; }
+  if (s[0] == 'b' && s[1] == 'r' && s[2] == ' ') {
+    float r = atof(s + 3);
+    long a, b;
+    if (!arcoJ1(r, barrAng, a, b)) { Serial.println(F("L con ese radio el arco no cabe en J1 (prueba 150 a 380, o baja ba)")); return; }
+    barrRadio = r;
+    guardarPick();
+    imprimirPCfg();
+    return;
+  }
+  if (s[0] == 'b' && s[1] == 'a' && s[2] == ' ') {
+    float a = fabs(atof(s + 3));
+    long p1, p2;
+    if (a < 5 || a > 120) { Serial.println(F("L usa ba 5 a ba 120 (medio barrido, en grados de mesa)")); return; }
+    if (!arcoJ1(barrRadio, a, p1, p2)) { Serial.println(F("L ese arco se sale del rango de J1 (+-150): bajalo o cambia br")); return; }
+    barrAng = a;
+    guardarPick();
+    imprimirPCfg();
+    return;
+  }
+  if (!strcmp(s, "pdc")) {
+    if (algoSeMueve()) { Serial.println(F("L espera a que se detenga")); return; }
+    float x, y;
+    posicionPlumon(x, y);   // misma formula para las tres herramientas: vale con J3 en la pose de la que usas
+    float t1, t2;
+    if (!ik(x, y, t1, t2)) { Serial.println(F("L ese punto esta fuera de alcance")); return; }
+    destX = x; destY = y;
+    guardarPick();
+    imprimirPCfg();
+    return;
+  }
+  if (s[0] == 'p' && s[1] == 'd' && (s[2] == 0 || s[2] == ' ')) {
+    if (s[2] == ' ') {
+      char *fin;
+      float x = strtod(s + 3, &fin);
+      float y = strtod(fin, NULL);
+      float t1, t2;
+      if (!ik(x, y, t1, t2)) { Serial.println(F("L ese destino esta fuera de alcance")); return; }
+      destX = x; destY = y;
+      guardarPick();
+    }
+    imprimirPCfg();
+    return;
+  }
+  if (!strcmp(s, "bi")) {
+    if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
+    barrido(BARR_V_DEF);
+    for (int i = 1; i <= nWp; i++)
+      if (!recoger(i)) break;
+    return;
+  }
+  if (s[0] == 'b' && (s[1] == 0 || s[1] == ' ')) {
+    if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
+    float v = atof(s + 1);
+    barrido(constrain(v > 0 ? v : BARR_V_DEF, 1.0, (double)BARR_V_MAX));
+    return;
+  }
+  if (s[0] == 'i' && (s[1] == 0 || s[1] == ' ')) {
+    if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
+    recoger(s[1] ? atoi(s + 2) : 1);
+    return;
+  }
+
   if (s[0] == 'r' && (s[1] == 0 || s[1] == ' ')) {
     if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
     float v = atof(s + 1);
@@ -799,12 +1159,16 @@ void setup() {
   Serial.println(F("JOG +N/-N [pasos/s] cada <400 ms | xN frena N | s frena todo | ! paro | c cero | p posicion | l suelta"));
   Serial.println(F("L cabezal: e [s] enciende el iman (max 10 s) | a apaga | m estado | sensor en D22, rele en D24"));
   Serial.println(F("L calibrar: g N grados gira el joint N y se queda | k N valor cambia sus pasos por grado | k muestra"));
+  Serial.println(F("L imantacion: b [grados/s] barre el arco con el sensor | w waypoints | i n recoge el n | bi barre y recoge"));
+  Serial.println(F("L            bc altura de barrido | ic altura de agarre | br mm radio | ba grados | pd x y destino | pcfg"));
   imprimirPasosUnidad();
   cargarZPintar();
   imprimirZPintar();
   cargarCentro();
   imprimirCentro();
   imprimirCfg();
+  cargarPick();
+  imprimirPCfg();
   estadoCabezal();
 }
 
@@ -827,4 +1191,4 @@ void loop() {
     energizados = false;
     Serial.println(F("L drivers libres (30 s sin moverse)"));
   }
-}
+}
