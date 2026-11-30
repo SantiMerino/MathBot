@@ -34,7 +34,12 @@
   baja con g4 hasta tocar el papel, "zp", "r". El centro solo se recalibra si se movió la hoja o el robot.
 
   Imantacion: barrido exploratorio con el sensor + recogida con el electroiman (J1, J2, J3 y Z).
-    b [v]   barrido: pone el SENSOR al frente (J3 = +120), lleva el brazo al radio guardado, baja a la
+    hp / hi / hs   gira SOLO el cabezal (J3) para poner el plumon (0), el electroiman (-120) o el
+            sensor (+120) al frente, con el cabezal arriba. "h" dice cual esta al frente ahora.
+            El cero deja el PLUMON al frente, asi que el sensor pide +120 (giro a la IZQUIERDA) y el
+            electroiman -120 (a la derecha). Cada giro imprime "P j1 j2 j3 z": si J3 cuenta el giro y
+            el disco no se mueve, es el driver del slot Z o su cableado, no el programa.
+    b [v]   barrido: primero gira el cabezal al SENSOR (paso aparte, para verlo), lleva el brazo al
             altura de barrido y gira SOLO J1 para barrer de -ba a +ba grados DE MESA (medidos desde +X,
             la direccion del cero) a v grados/s (por defecto 8, maximo 30). J1 no es el rumbo de la
             herramienta: con el codo doblado hay un desfase fijo que el firmware resta.
@@ -46,6 +51,8 @@
             el mismo punto (J1 y J2 no cambian: las tres herramientas estan a 55 mm de J3, asi que al
             poner J3 = -phi la herramienta cae en la linea del brazo 2 y la IK es la misma), baja a la
             altura de agarre, enciende el iman, sube, va al destino, baja, lo suelta y sube.
+  Al terminar "b" y "i" el cabezal vuelve solo al PLUMON (J3 = 0), que es la pose de partida.
+  "bi" no lo devuelve entre pieza y pieza: solo al final.
     bi      barrido y luego recoge todos los waypoints, uno por uno.
   Calibracion (queda guardada aunque se apague; "pcfg" la muestra: NPCFG ziman zexpl radio ang dx dy):
     ic      con el brazo en cero y "c" hecho, baja con g4 hasta que el iman toque el objeto y manda ic
@@ -69,11 +76,40 @@
   Mientras algo se mueve imprime "P j1 j2 j3 z" (grados y mm desde el arranque) 5 veces por segundo,
   y una vez más al detenerse. Es lo que se contó, no una medición: sin finales de carrera no hay home.
 
-  Calibración de pasos (sin volver a subir el código):
+  Calibración de pasos y de sentidos (sin volver a subir el código; todo queda en la EEPROM):
     g N grados   gira el joint N exactamente esos grados (mm en Z) y se queda ahí: g1 30, g1 -30
-    k N valor    cambia los pasos por grado del joint N hasta reiniciar: k1 44.4444
-    k            muestra los valores actuales
+    k N valor    cambia los pasos por grado del joint N y lo GUARDA: k3 10.0
+    k            muestra los valores actuales      k0   vuelve a los de fábrica
   Si pides g1 30 y el brazo gira G grados reales: nuevo = actual × 30 / G.
+    d            lista los 4 motores con su ranura, sus pines STEP/DIR y su sentido
+    d N          invierte el sentido del motor N y lo guarda       d N 0|1   lo pone explícito
+  Convención: en J1, J2 y J3 un ángulo POSITIVO gira a la IZQUIERDA (antihorario visto desde arriba)
+  y uno negativo a la DERECHA; en Z positivo BAJA la plataforma. Si un motor va al revés, "d N" lo
+  arregla sin tocar el cableado ni recompilar.
+
+  Si un eje PIERDE PASOS (no llega a los grados pedidos, salta o zumba):
+    v            velocidad y aceleración de cada eje, y la de arranque
+    v N valor    pasos/s de crucero del eje N (se guarda): v3 200 deja a J3 a 20 grados/s
+    ac N valor   pasos/s² del eje N (se guarda): ac 3 400 le da una rampa más larga y suave
+    v0 valor     pasos/s del PRIMER paso (se guarda). El motor salta de 0 a este valor de golpe:
+                 si al eje le cuesta arrancar por fricción estática, bájalo (v0 60) antes que nada.
+    v00          todo a los valores de fábrica
+    pr N [n]     prueba de repetibilidad: n ciclos (5 por defecto) de ±90° en el joint N (±5 mm en Z).
+                 La cuenta vuelve al punto de partida, así que MARCA la pieza antes: si la marca no
+                 vuelve a su sitio, ese eje perdió pasos. Es la forma de encontrar la velocidad buena.
+  De fábrica J3 va más lento que los demás (300 pasos/s, ac 800) porque es el que más fricción arrastra.
+  El par de un paso a paso CAE con la velocidad, así que bajar v y ac es lo único que el programa puede
+  hacer. Si aun al mínimo pierde pasos, es corriente del driver (Vref) o mecánica, no software.
+
+  Diagnóstico de J3 (el eje del cabezal):
+    d            comprueba que J3 es el motor 3, ranura Z, STEP D4 y DIR D7
+    g3 90        debe girar el disco 90° a la IZQUIERDA. Si la línea "P" cuenta el giro en su tercer
+                 número y el disco NO se mueve, el programa hizo su parte: el fallo está en el driver
+                 de la ranura Z (ausente, sin 12 V o con el Vref a cero) o en el cable del motor.
+                 Si gira a la derecha: "d3". Si gira G grados en vez de 90: k3 = actual × 90 / G.
+                 Si unas veces llega y otras no, no es calibración: son pasos perdidos. Baja v3 y ac 3
+                 (y v0) con "pr3" hasta que la marca cierre, y revisa el Vref y la fricción.
+    g3 -90       vuelve. "h" dice qué herramienta quedó al frente y "hp" devuelve el plumón.
 
   Cabezal: sensor inductivo y electroimán con relé (solo D22 y D24, que la CNC Shield no usa).
   Funciona aunque la shield no tenga los 12 V: basta el Mega por USB y la fuente del imán.
@@ -104,14 +140,24 @@ const int STEP[4] = { 2, 3, 4, 12 };
 const int DIR[4] = { 5, 6, 7, 13 };
 const char *NOMBRE[4] = { "X (J1)", "Y (J2)", "Z (J3)", "A (Z)" };
 
-// true en el motor que gire al revés de la convención (+ = antihorario visto desde arriba)
-const bool INVERTIR[4] = { false, false, false, false };
+// Convención de signos: en J1, J2 y J3 un ángulo POSITIVO gira a la IZQUIERDA (antihorario visto
+// desde arriba) y uno negativo a la derecha; en Z (motor 4) positivo BAJA la plataforma y negativo sube.
+// INVERTIR marca el motor que va al revés de esa convención. Se cambia en vivo con "d N" y se guarda
+// en la EEPROM, así que para corregir un sentido ya no hay que recompilar.
+bool INVERTIR[4] = { false, false, false, false };
 void dir(int i, bool positivo) { digitalWrite(DIR[i], positivo != INVERTIR[i] ? HIGH : LOW); }
+// Cómo se llama el lado al que va este movimiento, para los mensajes.
+const __FlashStringHelper *lado(int i, bool positivo) {
+  if (i == 3) return positivo ? F("BAJA") : F("SUBE");
+  return positivo ? F("IZQUIERDA (antihorario)") : F("DERECHA (horario)");
+}
 
 const int PASOS_VUELTA = 800;          // 200 sin jumpers, 3200 con MS1+MS2+MS3
 const float GRADOS_PRUEBA = 90;        // recorrido de la prueba en J1-J3 (grados del joint, no del motor)
 const float MM_PRUEBA_Z = 4;           // recorrido de la prueba en Z (mm)
-const float V_INICIO = 200;            // pasos/s al arrancar y al terminar de frenar
+// Velocidad del primer paso: el motor salta de 0 a este valor de golpe. Si al eje le cuesta
+// arrancar (friccion estatica), bajarlo es lo primero que hay que probar: "v0 60".
+float vArranque = 120;                 // pasos/s al arrancar y al terminar de frenar
 const float V_MAX = 800;               // pasos/s de crucero (800 = 1 vuelta/s = 60 rpm)
 const float V_MAX_Z = 200;             // pasos/s del eje Z (motor 4) cuando se prueba solo; más bajo = más lento
 const float ACEL = 2000;               // pasos/s²; más bajo = rampa más suave y larga
@@ -123,6 +169,17 @@ long pasosPrueba(int i) {
   return lround((i < 3 ? GRADOS_PRUEBA : MM_PRUEBA_Z) * PASOS_UNIDAD[i]);
 }
 const float ACEL_JOG[4] = { 2000, 2000, 1500, 3000 };   // pasos/s²
+
+// Velocidad de crucero y aceleracion de CADA eje en los movimientos de colocacion (ir a un punto,
+// girar el cabezal, subir y bajar Z). Se cambian en vivo con "v N valor" / "ac N valor" y se guardan.
+// El par de un paso a paso cae con la velocidad: si un eje pierde pasos, bajar su v y su ac es lo
+// que el programa puede hacer; el resto es corriente del driver (Vref) y mecanica.
+// J3 (el cabezal) sale de fabrica mas lento que los demas: es el que mas friccion arrastra.
+const float V_EJE_DEF[4] = { 600, 600, 300, 700 };
+const float A_EJE_DEF[4] = { 2000, 2000, 800, 3000 };
+const float V_ARRANQUE_DEF = 120;
+float V_EJE[4] = { 600, 600, 300, 700 };
+float A_EJE[4] = { 2000, 2000, 800, 3000 };
 const float V_JOG_DEF = 400, V_JOG_MAX = 3000;          // pasos/s
 const unsigned long VIVO_MS = 400;        // sin noticias del panel en este tiempo -> frena
 const unsigned long SOLTAR_MS = 30000;    // quietos este tiempo -> drivers libres
@@ -227,12 +284,13 @@ void estadoCabezal() {
 }
 
 // ---------------------------------------------------------------- prueba de ida y vuelta (bloqueante)
-// Velocidad en el paso p de 'total': sube con ACEL desde V_INICIO, se queda en V_MAX y frena igual al final.
-float velocidad(long p, long total, float vMax) {
+// Velocidad en el paso p de 'total': sube con 'acel' desde vArranque, se queda en vMax y frena igual.
+float velocidadA(long p, long total, float vMax, float acel) {
   long cerca = min(p, total - p);  // pasos al extremo más cercano del recorrido
-  float v = sqrt(V_INICIO * V_INICIO + 2.0 * ACEL * cerca);
+  float v = sqrt(vArranque * vArranque + 2.0 * acel * cerca);
   return min(v, vMax);
 }
+float velocidad(long p, long total, float vMax) { return velocidadA(p, total, vMax, ACEL); }
 
 // Mueve a la vez los motores marcados en 'mascara' (bit 0 = X, bit 1 = Y, bit 2 = Z, bit 3 = A).
 // El motor con más pasos marca el ritmo (rampa y V_MAX); los demás reparten sus pasos
@@ -292,12 +350,16 @@ void girarJoint(int i, float u) {
   Serial.print(F("   "));
   Serial.print(NOMBRE[i]);
   Serial.print(F(": "));
+  if (u > 0) Serial.print('+');
   Serial.print(u, 1);
-  Serial.print(i < 3 ? F(" grados = ") : F(" mm = "));
+  Serial.print(i < 3 ? F(" grados -> ") : F(" mm -> "));
+  Serial.print(lado(i, pasos > 0));
+  Serial.print(F(", "));
   Serial.print(pasos);
-  Serial.println(F(" pasos"));
+  Serial.print(F(" pasos, sentido "));
+  Serial.println(INVERTIR[i] ? F("INVERTIDO") : F("normal"));
   for (long p = 0; p < total; p++) {
-    unsigned int medio = 500000.0 / velocidad(p, total, 400);  // lento para medir bien
+    unsigned int medio = 500000.0 / velocidadA(p, total, V_EJE[i], A_EJE[i]);
     digitalWrite(STEP[i], HIGH);
     delayMicroseconds(medio);
     digitalWrite(STEP[i], LOW);
@@ -306,7 +368,138 @@ void girarJoint(int i, float u) {
     if ((p & 31) == 0 && abortar()) { Serial.println(F("L PARO")); break; }
   }
   imprimirPosicion();
+  if (i == 2) imprimirCabezal();   // en J3 interesa saber con que herramienta quedo
   tQuieto = millis();
+}
+
+// ---------------------------------------------------------------- sentidos y pasos por unidad, guardados
+// Bloque en la EEPROM (direccion 64): PASOS_UNIDAD[4] + INVERTIR[4] + firma.
+const int EEPROM_EJES = 64;
+const long FIRMA_E = 0x454A;
+const float PASOS_UNIDAD_DEF[4] = { 44.4444, 35.5556, 10.0, 100.0 };
+
+void guardarEjes() {
+  int d = EEPROM_EJES;
+  for (int i = 0; i < 4; i++) { EEPROM.put(d, PASOS_UNIDAD[i]); d += sizeof(float); }
+  for (int i = 0; i < 4; i++) { EEPROM.put(d, (uint8_t)(INVERTIR[i] ? 1 : 0)); d += 1; }
+  EEPROM.put(d, FIRMA_E);
+}
+
+void cargarEjes() {
+  long firma;
+  EEPROM.get(EEPROM_EJES + 4 * (int)sizeof(float) + 4, firma);
+  if (firma != FIRMA_E) {
+    for (int i = 0; i < 4; i++) { PASOS_UNIDAD[i] = PASOS_UNIDAD_DEF[i]; INVERTIR[i] = false; }
+    return;
+  }
+  int d = EEPROM_EJES;
+  for (int i = 0; i < 4; i++) { EEPROM.get(d, PASOS_UNIDAD[i]); d += sizeof(float); }
+  for (int i = 0; i < 4; i++) { uint8_t v; EEPROM.get(d, v); INVERTIR[i] = v != 0; d += 1; }
+}
+
+// Bloque 2 de la EEPROM (direccion 96): V_EJE[4], A_EJE[4] y vArranque.
+const int EEPROM_VEL = 96;
+const long FIRMA_V = 0x5645;
+
+void guardarVel() {
+  int d = EEPROM_VEL;
+  for (int i = 0; i < 4; i++) { EEPROM.put(d, V_EJE[i]); d += sizeof(float); }
+  for (int i = 0; i < 4; i++) { EEPROM.put(d, A_EJE[i]); d += sizeof(float); }
+  EEPROM.put(d, vArranque); d += sizeof(float);
+  EEPROM.put(d, FIRMA_V);
+}
+
+void valoresVelFabrica() {
+  for (int i = 0; i < 4; i++) { V_EJE[i] = V_EJE_DEF[i]; A_EJE[i] = A_EJE_DEF[i]; }
+  vArranque = V_ARRANQUE_DEF;
+}
+
+void cargarVel() {
+  long firma;
+  EEPROM.get(EEPROM_VEL + 9 * (int)sizeof(float), firma);
+  if (firma != FIRMA_V) { valoresVelFabrica(); return; }
+  int d = EEPROM_VEL;
+  for (int i = 0; i < 4; i++) { EEPROM.get(d, V_EJE[i]); d += sizeof(float); }
+  for (int i = 0; i < 4; i++) { EEPROM.get(d, A_EJE[i]); d += sizeof(float); }
+  EEPROM.get(d, vArranque);
+}
+
+// "NVEL v1..v4 a1..a4 v0" para el panel, mas una linea legible por eje.
+void imprimirVelocidades() {
+  for (int i = 0; i < 4; i++) {
+    Serial.print(F("L "));
+    Serial.print(NOMBRE[i]);
+    Serial.print(F(": v "));
+    Serial.print(V_EJE[i], 0);
+    Serial.print(F(" pasos/s = "));
+    Serial.print(V_EJE[i] / PASOS_UNIDAD[i], 1);
+    Serial.print(i < 3 ? F(" grados/s, ac ") : F(" mm/s, ac "));
+    Serial.print(A_EJE[i], 0);
+    Serial.println(F(" pasos/s2"));
+  }
+  Serial.print(F("L arranque: "));
+  Serial.print(vArranque, 0);
+  Serial.println(F(" pasos/s (el primer paso sale de golpe a esta velocidad)"));
+  Serial.print(F("NVEL"));
+  for (int i = 0; i < 4; i++) { Serial.print(' '); Serial.print(V_EJE[i], 0); }
+  for (int i = 0; i < 4; i++) { Serial.print(' '); Serial.print(A_EJE[i], 0); }
+  Serial.print(' '); Serial.println(vArranque, 0);
+}
+
+// Ida y vuelta repetida sobre un eje: la cuenta vuelve al punto de partida, asi que si la MARCA
+// fisica no vuelve, ese eje esta perdiendo pasos. Es la forma de encontrar la velocidad a la que
+// deja de perderlos: baja v con "v N valor" y repite hasta que la marca cierre.
+void pruebaRepetibilidad(int i, int n, float u) {
+  Serial.print(F("   repetibilidad "));
+  Serial.print(NOMBRE[i]);
+  Serial.print(F(": "));
+  Serial.print(n);
+  Serial.print(F(" ciclos de +-"));
+  Serial.print(u, 1);
+  Serial.print(i < 3 ? F(" grados a v ") : F(" mm a v "));
+  Serial.print(V_EJE[i], 0);
+  Serial.println(F(" pasos/s. Marca la pieza antes de empezar."));
+  long inicio = eje[i].pos;
+  digitalWrite(EN, LOW);
+  energizados = true;
+  delay(50);
+  for (int c = 1; c <= n; c++) {
+    girarJoint(i, u);
+    if (!esperar(250)) break;
+    girarJoint(i, -u);
+    if (!esperar(250)) break;
+    Serial.print(F("   ciclo "));
+    Serial.print(c);
+    Serial.print('/');
+    Serial.println(n);
+  }
+  Serial.print(F("   fin: la cuenta volvio a "));
+  Serial.print(eje[i].pos / PASOS_UNIDAD[i], 2);
+  Serial.println(eje[i].pos == inicio ? F(" (como al empezar)") : F(" (OJO: no cerro la cuenta)"));
+  Serial.println(F("L si la MARCA no volvio a su sitio, ese eje perdio pasos: baja su v (v N valor),"));
+  Serial.println(F("L luego su ac, luego el arranque (v0), y revisa el Vref del driver y la friccion"));
+  tQuieto = millis();
+  reportar = true;
+}
+
+// Los 4 motores con su ranura, sus pines y su sentido. "NDIR i1 i2 i3 i4" la lee el panel.
+void imprimirSentidos() {
+  for (int i = 0; i < 4; i++) {
+    Serial.print(F("L motor "));
+    Serial.print(i + 1);
+    Serial.print(F(" = "));
+    Serial.print(NOMBRE[i]);
+    Serial.print(F(": STEP D"));
+    Serial.print(STEP[i]);
+    Serial.print(F(" DIR D"));
+    Serial.print(DIR[i]);
+    Serial.print(F(", + va a "));
+    Serial.print(lado(i, true));
+    Serial.println(INVERTIR[i] ? F(", sentido INVERTIDO") : F(", sentido normal"));
+  }
+  Serial.print(F("NDIR"));
+  for (int i = 0; i < 4; i++) { Serial.print(' '); Serial.print(INVERTIR[i] ? 1 : 0); }
+  Serial.println();
 }
 
 void imprimirPasosUnidad() {
@@ -410,7 +603,7 @@ bool irZv(long obj, float vMax) {
   long total = labs(dd);
   int8_t s = dd >= 0 ? 1 : -1;
   for (long p = 0; p < total; p++) {
-    unsigned int medio = 500000.0 / velocidad(p, total, vMax);
+    unsigned int medio = 500000.0 / velocidadA(p, total, min(vMax, V_EJE[3]), A_EJE[3]);
     digitalWrite(STEP[3], HIGH);
     delayMicroseconds(medio);
     digitalWrite(STEP[3], LOW);
@@ -463,20 +656,27 @@ bool ik(float x, float y, float &t1, float &t2) {
   return t1 >= -150 && t1 <= 150 && t2 >= -150 && t2 <= 150;
 }
 
-// Lleva J1-J3 a 'obj' (pasos) con rampa; los tres llegan juntos.
+// Lleva J1-J3 a 'obj' (pasos) con rampa; los tres llegan juntos. El eje mas lento de los que se
+// mueven marca el ritmo: así un J3 con poco par no arrastra a los demas ni al reves.
 bool irArticular(const long obj[3]) {
   long d[3], acum[3] = { 0, 0, 0 }, total = 0;
   int8_t s[3];
+  float vMax = V_ACERCA, acel = ACEL;
+  bool primero = true;
   for (int i = 0; i < 3; i++) {
     long dd = obj[i] - eje[i].pos;
     s[i] = dd >= 0 ? 1 : -1;
     d[i] = labs(dd);
     if (d[i] > total) total = d[i];
+    if (d[i]) {
+      if (primero) { vMax = V_EJE[i]; acel = A_EJE[i]; primero = false; }
+      else { vMax = min(vMax, V_EJE[i]); acel = min(acel, A_EJE[i]); }
+    }
     dir(i, dd >= 0);
   }
   delayMicroseconds(5);
   for (long p = 0; p < total; p++) {
-    unsigned int medio = 500000.0 / velocidad(p, total, V_ACERCA);
+    unsigned int medio = 500000.0 / velocidadA(p, total, vMax, acel);
     bool da[3];
     for (int i = 0; i < 3; i++) {
       acum[i] += d[i];
@@ -766,6 +966,48 @@ bool barrerJ1(long obj, float vMax, bool registrar) {
   return true;
 }
 
+// Que herramienta esta al frente ahora, segun la cuenta de J3.
+void imprimirCabezal() {
+  float phi = eje[2].pos / PASOS_UNIDAD[2];
+  Serial.print(F("L cabezal: J3 = "));
+  Serial.print(phi, 1);
+  Serial.print(F(" grados -> "));
+  if (fabs(envolver(phi)) < 15) Serial.println(F("plumon al frente"));
+  else if (fabs(envolver(phi - PHI_IMAN)) < 15) Serial.println(F("electroiman al frente"));
+  else if (fabs(envolver(phi - PHI_SENSOR)) < 15) Serial.println(F("sensor al frente"));
+  else Serial.println(F("ninguna herramienta al frente (usa hp, hi o hs)"));
+}
+
+// Gira SOLO J3 hasta 'phi' grados y deja el brazo quieto. Primero sube el cabezal: girar con una
+// herramienta abajo la arrastraria por la mesa. Se hace aparte de los movimientos de J1/J2 para que
+// se vea girar y para que la cuenta de J3 quede impresa: si "P" marca el giro y el disco no se mueve,
+// el problema esta en el driver del slot Z o en su cableado, no en el programa.
+bool girarCabezal(float phi, const __FlashStringHelper *que) {
+  if (!irZv(0, V_Z_PICK)) return false;
+  long obj = lround(phi * PASOS_UNIDAD[2]);
+  if (obj == eje[2].pos) {
+    Serial.print(F("   el cabezal ya tiene el "));
+    Serial.print(que);
+    Serial.println(F(" al frente"));
+    return true;
+  }
+  float giro = (obj - eje[2].pos) / PASOS_UNIDAD[2];
+  Serial.print(F("   girando el cabezal "));
+  Serial.print(giro, 0);
+  Serial.print(F(" grados ("));
+  Serial.print(giro > 0 ? F("izquierda") : F("derecha"));
+  Serial.print(F(") hasta J3 = "));
+  Serial.print(phi, 0);
+  Serial.print(F(": "));
+  Serial.print(que);
+  Serial.println(F(" al frente..."));
+  long act[3] = { eje[0].pos, eje[1].pos, obj };
+  bool ok = irArticular(act);
+  imprimirPosicion();     // asi se ve si J3 conto el giro
+  imprimirCabezal();
+  return ok;
+}
+
 // Lleva la herramienta que esta en 'phiJ3' al punto (x, y) con J1, J2 y J3 a la vez.
 bool llevarHerramienta(float x, float y, float phiJ3) {
   float t1, t2;
@@ -779,7 +1021,7 @@ bool llevarHerramienta(float x, float y, float phiJ3) {
 }
 
 // Barrido: J3 al sensor, J2 al radio pedido, Z a la altura de barrido y J1 de -barrAng a +barrAng.
-void barrido(float vGrados) {
+void barrido(float vGrados, bool volverPlumon) {
   if (!zExplora) { Serial.println(F("L sin altura de barrido: baja con g4 hasta 5 mm sobre la mesa y manda bc")); return; }
   float t2;
   long j1Ini, j1Fin;
@@ -793,8 +1035,10 @@ void barrido(float vGrados) {
   delay(100);
   Serial.println(F("   subiendo el cabezal..."));
   bool ok = irZv(0, V_Z_PICK);
+  // El cero deja el PLUMON al frente: hay que girar J3 +120 (a la izquierda) para traer el sensor.
+  if (ok) ok = girarCabezal(PHI_SENSOR, F("sensor"));
   if (ok) {
-    Serial.println(F("   al inicio del arco (sensor al frente)..."));
+    Serial.println(F("   al inicio del arco..."));
     long ini[3] = { j1Ini, lround(t2 * PASOS_UNIDAD[1]), lround(PHI_SENSOR * PASOS_UNIDAD[2]) };
     ok = irArticular(ini);
   }
@@ -810,6 +1054,7 @@ void barrido(float vGrados) {
     ok = barrerJ1(j1Fin, constrain(vGrados * PASOS_UNIDAD[0], 50.0, (double)V_MAX), true);
   }
   if (ok) ok = irZv(0, V_Z_PICK);
+  if (ok && volverPlumon) ok = girarCabezal(0, F("plumon"));   // el cabezal vuelve como estaba
   if (ok) {
     Serial.print(F("   barrido terminado: "));
     Serial.print(nWp);
@@ -821,7 +1066,7 @@ void barrido(float vGrados) {
 }
 
 // Pick & place del waypoint n (1..nWp): iman al frente, baja, agarra, lleva al destino y suelta.
-bool recoger(int n) {
+bool recoger(int n, bool volverPlumon) {
   if (n < 1 || n > nWp) { Serial.println(F("L no hay ese waypoint (b para barrer, w para verlos)")); return false; }
   if (!zIman) { Serial.println(F("L sin altura de agarre: baja con g4 hasta la mesa y manda ic")); return false; }
   float t1, t2;
@@ -832,7 +1077,8 @@ bool recoger(int n) {
   Serial.print(F("   recogiendo el waypoint "));
   Serial.println(n);
   bool ok = irZv(0, V_Z_PICK);
-  if (ok) { Serial.println(F("   sobre el objeto (electroiman al frente)...")); ok = llevarHerramienta(wp[n - 1].x, wp[n - 1].y, PHI_IMAN); }
+  if (ok) ok = girarCabezal(PHI_IMAN, F("electroiman"));
+  if (ok) { Serial.println(F("   sobre el objeto...")); ok = llevarHerramienta(wp[n - 1].x, wp[n - 1].y, PHI_IMAN); }
   if (ok) { Serial.println(F("   bajando...")); ok = irZv(zIman, V_Z_PICK); }
   while (ok && tImanOff && millis() - tImanOff < IMAN_DESCANSO_MS) ok = esperar(50);   // descanso del iman
   if (ok) ok = imanEncenderT(IMAN_PICK_MAX_MS, IMAN_PICK_MAX_MS);
@@ -843,6 +1089,7 @@ bool recoger(int n) {
   imanApagar(F("suelta"));
   if (ok) ok = esperar(400);
   if (ok) { Serial.println(F("   subiendo...")); ok = irZv(0, V_Z_PICK); }
+  if (ok && volverPlumon) ok = girarCabezal(0, F("plumon"));
   Serial.println(ok ? F("   listo") : F("L PARO: rutina detenida (si llevaba el objeto, se solto)"));
   tQuieto = millis();
   reportar = true;
@@ -882,7 +1129,7 @@ void atenderEje(int i, unsigned long ahora) {
     dir(i, e.objetivo > 0);
     delayMicroseconds(5);
     e.sentido = e.objetivo;
-    e.vel = min(V_INICIO, e.vObj);
+    e.vel = min(vArranque, e.vObj);
     e.proximo = ahora;
   }
   if ((long)(ahora - e.proximo) < 0) return;
@@ -896,7 +1143,7 @@ void atenderEje(int i, unsigned long ahora) {
   const float a2 = 2.0 * ACEL_JOG[i];
   if (e.objetivo != e.sentido) {             // frenar (o frenar para cambiar de sentido)
     float v2 = e.vel * e.vel - a2;
-    if (v2 <= V_INICIO * V_INICIO) { e.sentido = 0; reportar = true; return; }
+    if (v2 <= vArranque * vArranque) { e.sentido = 0; reportar = true; return; }
     e.vel = sqrt(v2);
   } else if (e.vel > e.vObj) {               // bajaron la velocidad
     float v2 = e.vel * e.vel - a2;
@@ -956,14 +1203,80 @@ void ejecutar(char *s) {
     girarJoint(s[1] - '1', u);
     return;
   }
+  if (!strcmp(s, "k0")) {
+    for (int i = 0; i < 4; i++) PASOS_UNIDAD[i] = PASOS_UNIDAD_DEF[i];
+    guardarEjes();
+    imprimirPasosUnidad();
+    imprimirCfg();
+    return;
+  }
   if (s[0] == 'k') {
     if (s[1] >= '1' && s[1] <= '4') {
       float v = atof(s + 2);
-      if (v < 1 || v > 1000) { Serial.println(F("L usa k N valor, por ejemplo k1 44.4444")); return; }
+      if (v < 1 || v > 1000) { Serial.println(F("L usa k N valor, por ejemplo k3 10.0")); return; }
       PASOS_UNIDAD[s[1] - '1'] = v;
+      guardarEjes();                 // queda guardado: ya no se pierde al reiniciar
     }
     imprimirPasosUnidad();
     imprimirCfg();
+    return;
+  }
+
+  // velocidad y aceleracion por eje: "v" / "v N valor", "v0 valor" (arranque), "ac" / "ac N valor"
+  if (!strcmp(s, "v") || !strcmp(s, "ac")) { imprimirVelocidades(); return; }
+  if (!strcmp(s, "v00")) { valoresVelFabrica(); guardarVel(); imprimirVelocidades(); return; }
+  if (s[0] == 'v' && s[1] == '0' && s[2] == ' ') {
+    float v = atof(s + 3);
+    if (v < 20 || v > 1000) { Serial.println(F("L usa v0 20 a v0 1000 (pasos/s del primer paso)")); return; }
+    vArranque = v;
+    guardarVel();
+    imprimirVelocidades();
+    return;
+  }
+  if (s[0] == 'v' && s[1] >= '1' && s[1] <= '4' && s[2] == ' ') {
+    float v = atof(s + 3);
+    if (v < 20 || v > 3000) { Serial.println(F("L usa v N 20 a 3000 (pasos/s), por ejemplo v3 200")); return; }
+    V_EJE[s[1] - '1'] = v;
+    guardarVel();
+    imprimirVelocidades();
+    return;
+  }
+  if (s[0] == 'a' && s[1] == 'c' && s[2] == ' ' && s[3] >= '1' && s[3] <= '4') {
+    float a = atof(s + 4);
+    if (a < 50 || a > 10000) { Serial.println(F("L usa ac N 50 a 10000 (pasos/s2), por ejemplo ac 3 400")); return; }
+    A_EJE[s[3] - '1'] = a;
+    guardarVel();
+    imprimirVelocidades();
+    return;
+  }
+
+  // prueba de repetibilidad: "pr N [ciclos]" hace ida y vuelta y la cuenta vuelve a cero
+  if (s[0] == 'p' && s[1] == 'r' && s[2] >= '1' && s[2] <= '4' && (s[3] == 0 || s[3] == ' ')) {
+    if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
+    int i = s[2] - '1';
+    int n = s[3] == ' ' ? atoi(s + 4) : 5;
+    if (n < 1 || n > 20) n = 5;
+    pruebaRepetibilidad(i, n, i < 3 ? 90.0 : 5.0);
+    return;
+  }
+
+  // sentido de giro: "d" los muestra, "d N" invierte el del motor N, "d N 0|1" lo pone explicito
+  if (s[0] == 'd' && (s[1] == 0 || (s[1] >= '1' && s[1] <= '4' && (s[2] == 0 || s[2] == ' ')))) {
+    if (!s[1]) { imprimirSentidos(); return; }
+    int i = s[1] - '1';
+    if (s[2] == ' ') {
+      int v = atoi(s + 3);
+      if (v != 0 && v != 1) { Serial.println(F("L usa d N 0 (normal) o d N 1 (invertido)")); return; }
+      INVERTIR[i] = v == 1;
+    } else INVERTIR[i] = !INVERTIR[i];
+    guardarEjes();
+    Serial.print(F("L motor "));
+    Serial.print(i + 1);
+    Serial.print(F(" ("));
+    Serial.print(NOMBRE[i]);
+    Serial.print(F("): + ahora va a "));
+    Serial.println(lado(i, true));
+    imprimirSentidos();
     return;
   }
 
@@ -1083,22 +1396,37 @@ void ejecutar(char *s) {
     imprimirPCfg();
     return;
   }
+  // herramienta al frente: h muestra cual esta, hp / hi / hs giran J3 (plumon 0, iman -120, sensor +120)
+  if (s[0] == 'h' && (s[1] == 0 || ((s[1] == 'p' || s[1] == 'i' || s[1] == 's') && s[2] == 0))) {
+    if (!s[1]) { imprimirCabezal(); return; }
+    if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
+    digitalWrite(EN, LOW);
+    energizados = true;
+    delay(50);
+    if (s[1] == 'p') girarCabezal(0, F("plumon"));
+    else if (s[1] == 'i') girarCabezal(PHI_IMAN, F("electroiman"));
+    else girarCabezal(PHI_SENSOR, F("sensor"));
+    tQuieto = millis();
+    reportar = true;
+    return;
+  }
   if (!strcmp(s, "bi")) {
     if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
-    barrido(BARR_V_DEF);
+    barrido(BARR_V_DEF, false);                  // el cabezal se queda en el sensor: enseguida pasa al iman
     for (int i = 1; i <= nWp; i++)
-      if (!recoger(i)) break;
+      if (!recoger(i, i == nWp)) break;          // el plumon vuelve al frente al terminar el ultimo
+    if (!nWp) girarCabezal(0, F("plumon"));
     return;
   }
   if (s[0] == 'b' && (s[1] == 0 || s[1] == ' ')) {
     if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
     float v = atof(s + 1);
-    barrido(constrain(v > 0 ? v : BARR_V_DEF, 1.0, (double)BARR_V_MAX));
+    barrido(constrain(v > 0 ? v : BARR_V_DEF, 1.0, (double)BARR_V_MAX), true);
     return;
   }
   if (s[0] == 'i' && (s[1] == 0 || s[1] == ' ')) {
     if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
-    recoger(s[1] ? atoi(s + 2) : 1);
+    recoger(s[1] ? atoi(s + 2) : 1, true);
     return;
   }
 
@@ -1161,7 +1489,14 @@ void setup() {
   Serial.println(F("L calibrar: g N grados gira el joint N y se queda | k N valor cambia sus pasos por grado | k muestra"));
   Serial.println(F("L imantacion: b [grados/s] barre el arco con el sensor | w waypoints | i n recoge el n | bi barre y recoge"));
   Serial.println(F("L            bc altura de barrido | ic altura de agarre | br mm radio | ba grados | pd x y destino | pcfg"));
+  Serial.println(F("L cabezal al frente: hp plumon (J3 0) | hi electroiman (-120) | hs sensor (+120) | h cual esta"));
+  Serial.println(F("L sentidos: d los muestra | d N invierte el del motor N | d N 0|1 explicito (se guarda)"));
+  Serial.println(F("L par: v N pasos/s | ac N pasos/s2 | v0 arranque | v los muestra | v00 fabrica | pr N prueba"));
+  cargarEjes();
+  cargarVel();
   imprimirPasosUnidad();
+  imprimirSentidos();
+  imprimirVelocidades();
   cargarZPintar();
   imprimirZPintar();
   cargarCentro();
