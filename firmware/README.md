@@ -62,6 +62,38 @@ subir el sketch). Los valores de fábrica son la calibración del 27/11/2026: ce
 | `zp` · `z` · `z0` | guarda la altura actual de Z como altura de pintar · la muestra · de fábrica |
 | `cfg` | todo en una línea: `NCFG k1 k2 k3 kz zp_mm cx cy` (el panel la lee) |
 
+## Sentidos de giro y calibración de pasos en `prueba_nema`
+
+Convención: en J1, J2 y J3 un ángulo **positivo gira a la izquierda** (antihorario visto desde arriba) y
+uno negativo a la derecha; en Z positivo **baja** la plataforma. Antes, el motor que fuera al revés se
+corregía recompilando (`INVERTIR[]`); ahora se cambia en vivo y queda en la EEPROM, igual que los pasos
+por grado.
+
+| Orden | Qué hace |
+|---|---|
+| `d` | lista los 4 motores con su ranura, sus pines STEP/DIR y su sentido; manda `NDIR i1 i2 i3 i4` |
+| `d N` · `d N 0\|1` | invierte el sentido del motor N · lo pone explícito (0 normal, 1 invertido) |
+| `k N valor` · `k` · `k0` | pasos por grado del joint N, **ya se guardan** · los muestra · de fábrica |
+| `g N grados` | gira el joint N esos grados y se queda; dice a qué lado va y cuántos pasos manda |
+
+### Diagnosticar J3 (el eje del cabezal)
+
+J3 es el **motor 3**, en la **ranura Z** de la shield: `STEP D4`, `DIR D7`. Es el único eje que las rutinas
+viejas no movían (la rosa lo deja en 0), así que un fallo suyo no se notaba hasta la imantación.
+
+1. `d` — comprueba que la ranura y los pines son esos.
+2. `g3 90` — el disco debe girar 90° **a la izquierda**. Mira la línea `P j1 j2 j3 z` mientras gira.
+   * **`P` cuenta los 90° y el disco no se mueve** → el programa hizo su parte. El fallo está en el
+     A4988 de la ranura Z (ausente, sin los 12 V, o con el Vref a cero) o en el cable del motor.
+   * **Gira a la derecha** → `d3` y vuelve a probar.
+   * **Gira G grados en vez de 90** → `k3 <actual × 90 / G>`.
+   * **`P` no cambia** → el fallo es del programa; avisa.
+3. `g3 -90` vuelve. `h` dice qué herramienta quedó al frente y `hp` devuelve el plumón.
+
+El panel trae esto en el módulo PRUEBA NEMA: la fila **CABEZAL AL FRENTE** (`hp`/`hi`/`hs`), el
+**DIAGNÓSTICO DE J3** con los giros de ±90°, el botón de invertir el sentido y el campo de pasos/grado,
+y J3 añadido al ajuste fino.
+
 **Cada sesión**: hoja en sus marcas, brazo recto sobre la cinta con el plumón arriba, `c`, `rv`, bajar con `g4`
 hasta tocar el papel, `zp` y `r`. La altura se mide así cada vez, en el centro y sobre el papel, porque el brazo
 se cuelga distinto estirado que doblado y el cero de Z depende de dónde quedó el plumón al mandar `c`. El centro
