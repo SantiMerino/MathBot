@@ -61,10 +61,13 @@ export class EnlaceVirtual {
 const ESTADOS = { R: 'Listo', H: 'Listo (home manual)', N: 'Sin home', M: 'Moviendo', L: 'Motores sueltos', P: 'PARO', T: 'Prueba NEMA' };
 
 // firmware/prueba_nema: no habla el protocolo v3. Se reconoce por su primera línea y solo acepta sus
-// órdenes cortas: pruebas 1-4, jog, cabezal, calibración (g, k), rosa (r, rv, rc), altura (zp, z) y cfg.
+// órdenes cortas: pruebas 1-4, jog, cabezal, calibración (g, k), rosa (r, rv, rc), altura (zp, z), cfg
+// y la imantación (b barrido, w waypoints, i recoger, bc/ic alturas, br/ba arco, pd destino, pcfg).
 const BANNER_NEMA = /^1 X \| 2 Y \| 3 Z/;
 const NUM = '-?\\d+(\\.\\d+)?';
-export const ORDEN_NEMA = new RegExp(`^(t|[1-4]{1,4}|[+-][1-4]( \\d+)?|x[1-4]|[sclpam]|e( \\d+)?|g[1-4] ${NUM}|k([1-4] ${NUM})?|r( ${NUM})?|rv|rc0|rc( ${NUM} ${NUM})?|zp|z0?|cfg)$`);
+const NEMA_ROSA = `r( ${NUM})?|rv|rc0|rc( ${NUM} ${NUM})?|zp|z0?|cfg`;
+const NEMA_PICK = `b( ${NUM})?|bi|bc|b0|br ${NUM}|ba ${NUM}|ic|i( \\d)?|w0?|pdc|pd( ${NUM} ${NUM})?|pcfg`;
+export const ORDEN_NEMA = new RegExp(`^(t|[1-4]{1,4}|[+-][1-4]( \\d+)?|x[1-4]|[sclpam]|e( \\d+)?|g[1-4] ${NUM}|k([1-4] ${NUM})?|${NEMA_ROSA}|${NEMA_PICK})$`);
 
 export class Robot extends EventTarget {
   constructor() {
@@ -74,6 +77,8 @@ export class Robot extends EventTarget {
     this.cfg = { ...CFG_FABRICA };
     this.puntos = PUNTOS_FABRICA.map(p => ({ ...p }));
     this.metal = [];
+    this.nemaWp = [];      // waypoints que halló el barrido de prueba_nema (NWP)
+    this.nemaPick = null;  // su calibración de barrido e imán (NPCFG)
     this.info = null;
     this.estado = { letra: '-', q: [0, 0, 0, GEO.ZMAX], herr: 'p', pluma: 0, iman: 0, metal: 0, v12: 0, finales: [0, 0, 0, 0] };
     this.pendientes = new Map();
@@ -117,6 +122,7 @@ export class Robot extends EventTarget {
       this.emitir('conexion', true);
       this.emitir('estado', this.estado);
       setTimeout(() => this.nemaCrudo('cfg'), 400);   // las versiones viejas lo ignoran (no tiene dígitos 1-4)
+      setTimeout(() => this.nemaCrudo('pcfg'), 600);  // igual: las que no traen imantación no contestan
       return;
     }
     this.vigilar = setInterval(() => {
@@ -169,7 +175,7 @@ export class Robot extends EventTarget {
   async enviarNema(orden) {
     orden = orden.trim();
     if (!ORDEN_NEMA.test(orden)) {
-      this.emitir('log', { tipo: 'err', texto: `${orden}: en PRUEBA NEMA solo 1-4 (y 12, 123, 1234, t), jog, cabezal (e [s], a, m), g N grados, k, r [v], rv, rc, rc0, zp, z, z0, cfg` });
+      this.emitir('log', { tipo: 'err', texto: `${orden}: en PRUEBA NEMA solo 1-4 (y 12, 123, 1234, t), jog, cabezal (e [s], a, m), g N grados, k, r [v], rv, rc, rc0, zp, z, z0, cfg, b [v], w, i n, bi, bc, ic, br mm, ba grados, pd x y, pcfg` });
       throw new Error('orden no válida en prueba_nema');
     }
     this.emitir('log', { tipo: 'tx', texto: orden });
@@ -264,13 +270,42 @@ export class Robot extends EventTarget {
         this.emitir('log', { tipo: 'rx', texto: l });
         return;
       }
+      case 'NWP': {
+        // prueba_nema: NWP n x y (un objeto metálico que vio el sensor durante el barrido)
+        const n = +t[1];
+        if (n >= 1 && n <= 32) {
+          if (this.nemaWp.length < n) this.nemaWp.length = n;
+          this.nemaWp[n - 1] = { x: +t[2], y: +t[3] };
+          this.emitir('nemawp', this.nemaWp);
+        }
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      }
+      case 'NWP0':
+        this.nemaWp = [];
+        this.emitir('nemawp', this.nemaWp);
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      case 'NPCFG': {
+        // prueba_nema: NPCFG ziman_mm zexpl_mm radio semiang destx desty
+        const n = t.slice(1).map(Number);
+        this.nemaPick = { ziman: n[0], zexpl: n[1], radio: n[2], ang: n[3], dx: n[4], dy: n[5] };
+        this.emitir('nemapick', this.nemaPick);
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      }
       case 'JOG':
         this.nemaJog = true;
         this.emitir('nemajog', true);
         this.emitir('log', { tipo: 'rx', texto: l });
         return;
       default:
-        if (BANNER_NEMA.test(l)) { this.nemaJog = false; this.nemaCfg = null; this.nemaPos = [0, 0, 0, 0]; this.emitir('nemacfg', null); this.alIdentificar?.('nema'); }
+        if (BANNER_NEMA.test(l)) {
+          this.nemaJog = false; this.nemaCfg = null; this.nemaPos = [0, 0, 0, 0];
+          this.nemaWp = []; this.nemaPick = null;
+          this.emitir('nemacfg', null); this.emitir('nemawp', this.nemaWp); this.emitir('nemapick', null);
+          this.alIdentificar?.('nema');
+        }
         this.emitir('log', { tipo: 'rx', texto: l });
     }
   }

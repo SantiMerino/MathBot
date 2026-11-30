@@ -594,6 +594,77 @@ $('#nemaRosa').addEventListener('click', async e => {
   }
 });
 
+// ---------------------------------------------------------------- imantación de prueba_nema
+// Barrido exploratorio con el sensor (arco de J1 con J2 quieto) y recogida con el electroimán.
+// El Mega manda su calibración en NPCFG y cada objeto hallado en NWP n x y.
+const npNum = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+function npPintar() {
+  const c = robot.nemaPick;
+  const activo = robot.modo === 'nema' && robot.conectado;
+  $('#nemaPick').classList.toggle('sin-pick', activo && !c);
+  $('#npAviso').hidden = !(activo && !c);
+  $('#npZb').textContent = c ? `${npNum(c.zexpl, 2)} mm` : '—';
+  $('#npZi').textContent = c ? `${npNum(c.ziman, 2)} mm` : '—';
+  $('#npArco').textContent = c ? `${npNum(c.radio)} mm · ±${npNum(c.ang)}°` : '—';
+  $('#npDest').textContent = c ? `${npNum(c.dx)}, ${npNum(c.dy)} mm` : '—';
+  if (!c) return;
+  $('#npRadio').value = c.radio;
+  $('#npAng').value = c.ang;
+  $('#npDx').value = c.dx;
+  $('#npDy').value = c.dy;
+}
+function npPintarWp() {
+  const w = robot.nemaWp ?? [];
+  const filas = w.map((q, i) => q
+    ? `<li><span class="np-n">${i + 1}</span> ${npNum(q.x)}, ${npNum(q.y)} mm
+         <button class="tecla mini accion" data-np="recoger" data-n="${i + 1}"><span>RECOGER</span></button></li>`
+    : '').join('');
+  $('#npLista').innerHTML = filas || '<li class="np-vacio">Todavía sin barrer.</li>';
+}
+robot.addEventListener('nemapick', npPintar);
+robot.addEventListener('nemawp', npPintarWp);
+robot.addEventListener('conexion', () => { npPintar(); npPintarWp(); });
+npPintar();
+npPintarWp();
+
+$('#nemaPick').addEventListener('click', async e => {
+  const b = e.target.closest('[data-np]');
+  if (!b) return;
+  const lim = (sel, min, max, def) => {
+    const v = +$(sel).value;
+    return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def;
+  };
+  switch (b.dataset.np) {
+    case 'ic':
+      if (confirm('¿El electroimán está tocando el objeto? Esta altura (desde el cero) se guarda como altura de agarre.')) await orden('ic');
+      return;
+    case 'bc':
+      if (confirm('¿El sensor está unos 5 mm sobre el objeto? Esta altura se guarda como altura de barrido.')) await orden('bc');
+      return;
+    case 'arco':
+      if (await orden(`br ${lim('#npRadio', 120, 400, 250)}`)) await orden(`ba ${lim('#npAng', 5, 120, 60)}`);
+      return;
+    case 'pd':
+      await orden(`pd ${+$('#npDx').value || 0} ${+$('#npDy').value || 0}`);
+      return;
+    case 'pdc':
+      if (confirm('¿La herramienta está justo donde quieres soltar el objeto? Se guarda como destino.')) await orden('pdc');
+      return;
+    case 'barrer':
+      if (confirm('El brazo va a barrer todo el arco. ¿Está despejado salvo el objeto metálico?')) await orden(`b ${lim('#npVel', 1, 30, 8)}`);
+      return;
+    case 'recoger':
+      await orden(`i ${b.dataset.n}`);
+      return;
+    case 'todo':
+      if (confirm('Barrer el arco y después recoger todos los objetos que encuentre. ¿El arco está despejado?')) await orden('bi');
+      return;
+    case 'fabrica':
+      if (confirm('¿Volver el arco, el destino y las alturas de la imantación a los valores de fábrica?')) await orden('b0');
+      return;
+  }
+});
+
 $('#irBtn').addEventListener('click', () => orden(`M ${$('#irX').value} ${$('#irY').value}`));
 
 // ---------------------------------------------------------------- teclado global: paro y menú de comandos

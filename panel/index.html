@@ -179,6 +179,52 @@
             </div>
             <p class="nj-aviso" id="nrAviso" hidden>Este prueba_nema no trae la rosa calibrada: sube <code>firmware/prueba_nema</code> otra vez (versión nueva).</p>
           </div>
+          <div class="nema-pick" id="nemaPick">
+            <span>IMANTACIÓN · BARRIDO CON EL SENSOR Y RECOGIDA CON EL ELECTROIMÁN</span>
+            <div class="np-cfg">
+              <div><small>ALTURA BARRIDO</small><b id="npZb">—</b></div>
+              <div><small>ALTURA AGARRE</small><b id="npZi">—</b></div>
+              <div><small>ARCO</small><b id="npArco">—</b></div>
+              <div><small>DESTINO</small><b id="npDest">—</b></div>
+              <button class="tecla mini" data-nema="pcfg"><span>LEER</span></button>
+            </div>
+            <div class="np-sesion">
+              <b class="nr-tit">CADA SESIÓN · usa el AJUSTE FINO de arriba para mover J1, J2 y Z</b>
+              <ol>
+                <li>Brazo recto con el plumón arriba:
+                  <button class="tecla mini accion" data-nema="c"><span>CERO</span></button>
+                  después gira J3 con el jog hasta tener la herramienta al frente.</li>
+                <li>Baja con <em>▼</em> hasta que el electroimán toque el objeto:
+                  <button class="tecla mini accion" data-np="ic"><span>AGARRE = AQUÍ</span></button></li>
+                <li>Sube <em>▲</em> unos 5 mm (el sensor detecta a 8 mm):
+                  <button class="tecla mini accion" data-np="bc"><span>BARRIDO = AQUÍ</span></button></li>
+                <li>Arco que va a explorar:
+                  <label class="np-cmp">r <input type="number" id="npRadio" value="250" min="120" max="400" step="5"> mm</label>
+                  <label class="np-cmp">± <input type="number" id="npAng" value="60" min="5" max="120" step="5"> °</label>
+                  <button class="tecla mini accion" data-np="arco"><span>GUARDAR ARCO</span></button></li>
+                <li>Dónde se suelta el objeto:
+                  <label class="np-cmp">x <input type="number" id="npDx" value="95" step="5"></label>
+                  <label class="np-cmp">y <input type="number" id="npDy" value="265" step="5"></label>
+                  <button class="tecla mini accion" data-np="pd"><span>GUARDAR DESTINO</span></button>
+                  <button class="tecla mini" data-np="pdc"><span>= AQUÍ</span></button></li>
+                <li>Pon el objeto metálico sobre el arco y despeja lo demás:
+                  <label class="np-cmp">a <input type="number" id="npVel" value="8" min="1" max="30" step="1"> °/s</label>
+                  <button class="tecla mini accion" data-np="barrer"><span>BARRER</span></button></li>
+              </ol>
+            </div>
+            <div class="np-wp">
+              <b class="nr-tit">WAYPOINTS (centro de cada objeto que vio el sensor)</b>
+              <ul id="npLista"><li class="np-vacio">Todavía sin barrer.</li></ul>
+              <div class="np-acc">
+                <button class="tecla mini accion" data-np="todo"><span>BARRER Y RECOGER TODO</span></button>
+                <button class="tecla mini" data-nema="w"><span>RELEER</span></button>
+                <button class="tecla mini" data-nema="w0"><span>BORRAR</span></button>
+                <button class="tecla mini" data-np="fabrica"><span>FÁBRICA</span></button>
+              </div>
+              <span class="nr-nota">Mientras el imán carga el objeto el sensor se queda sin energía (comparten el relé) y hay 25 s de tope: si la rutina tarda más, lo suelta donde esté. PARO/Esc lo apaga.</span>
+            </div>
+            <p class="nj-aviso" id="npAviso" hidden>Este prueba_nema no trae la imantación: sube <code>firmware/prueba_nema</code> otra vez (versión nueva).</p>
+          </div>
         </div>
       </article>
       <article class="mod" data-g="mover" style="--span:2">
