@@ -607,12 +607,30 @@ function npPintar() {
   $('#npZi').textContent = c ? `${npNum(c.ziman, 2)} mm` : '—';
   $('#npArco').textContent = c ? `${npNum(c.radio)} mm · ±${npNum(c.ang)}°` : '—';
   $('#npDest').textContent = c ? `${npNum(c.dx)}, ${npNum(c.dy)} mm` : '—';
+  const d = robot.nemaDir;
+  $('#npDir3').textContent = d ? (d[2] ? 'sentido INVERTIDO' : 'sentido normal') : '—';
+  const k3 = robot.nemaCfg?.k?.[2];          // los pasos por grado llegan en NCFG, no en NPCFG
+  if (Number.isFinite(k3) && document.activeElement !== $('#npK3')) $('#npK3').value = k3;
   if (!c) return;
   $('#npRadio').value = c.radio;
   $('#npAng').value = c.ang;
   $('#npDx').value = c.dx;
   $('#npDy').value = c.dy;
 }
+// Qué herramienta mira al frente, según el J3 que contó el Mega (el cero deja el plumón al frente).
+const NP_HERR = [[0, 'plumón'], [-120, 'electroimán'], [120, 'sensor']];
+function npHerrActual() {
+  const j3 = robot.nemaPos?.[2];
+  if (!Number.isFinite(j3) || robot.modo !== 'nema') { $('#npHerr').textContent = '—'; return; }
+  const env = a => ((a + 180) % 360 + 360) % 360 - 180;
+  const h = NP_HERR.find(([a]) => Math.abs(env(j3 - a)) < 15);
+  $('#npHerr').textContent = h
+    ? `J3 = ${j3.toFixed(1)}° · ${h[1]} al frente`
+    : `J3 = ${j3.toFixed(1)}° · ninguna herramienta al frente`;
+}
+robot.addEventListener('estado', npHerrActual);
+robot.addEventListener('nemadir', npPintar);
+robot.addEventListener('nemacfg', npPintar);
 function npPintarWp() {
   const w = robot.nemaWp ?? [];
   const filas = w.map((q, i) => q
@@ -662,6 +680,15 @@ $('#nemaPick').addEventListener('click', async e => {
     case 'fabrica':
       if (confirm('¿Volver el arco, el destino y las alturas de la imantación a los valores de fábrica?')) await orden('b0');
       return;
+    case 'd3':
+      if (confirm('¿Invertir el sentido de giro de J3? Queda guardado en el Mega.')) await orden('d3');
+      return;
+    case 'k3': {
+      const v = +$('#npK3').value;
+      if (!(v >= 1 && v <= 1000)) { log('Los pasos por grado de J3 van de 1 a 1000.', 'err'); return; }
+      await orden(`k3 ${v}`);
+      return;
+    }
   }
 });
 

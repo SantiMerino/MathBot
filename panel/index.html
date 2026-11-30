@@ -168,6 +168,7 @@
               <div class="nr-ejes">
                 <b>J1</b><button class="tecla mini" data-nf="1" data-s="-1"><span>− °</span></button><button class="tecla mini" data-nf="1" data-s="1"><span>+ °</span></button>
                 <b>J2</b><button class="tecla mini" data-nf="2" data-s="-1"><span>− °</span></button><button class="tecla mini" data-nf="2" data-s="1"><span>+ °</span></button>
+                <b>J3</b><button class="tecla mini" data-nf="3" data-s="-1"><span>− ° der.</span></button><button class="tecla mini" data-nf="3" data-s="1"><span>+ ° izq.</span></button>
                 <b>Z</b><button class="tecla mini" data-nf="4" data-s="-1"><span>▲ sube mm</span></button><button class="tecla mini" data-nf="4" data-s="1"><span>▼ baja mm</span></button>
               </div>
             </div>
@@ -187,6 +188,27 @@
               <div><small>ARCO</small><b id="npArco">—</b></div>
               <div><small>DESTINO</small><b id="npDest">—</b></div>
               <button class="tecla mini" data-nema="pcfg"><span>LEER</span></button>
+            </div>
+            <div class="np-herr">
+              <b class="nr-tit">CABEZAL AL FRENTE · gira solo J3, con el cabezal arriba</b>
+              <button class="tecla mini accion" data-nema="hp"><span>PLUMÓN · 0°</span></button>
+              <button class="tecla mini accion" data-nema="hi"><span>ELECTROIMÁN · −120°</span></button>
+              <button class="tecla mini accion" data-nema="hs"><span>SENSOR · +120°</span></button>
+              <button class="tecla mini" data-nema="h"><span>¿CUÁL ESTÁ?</span></button>
+              <span class="nr-nota">El cero deja el plumón al frente. <b id="npHerr">—</b></span>
+            </div>
+            <div class="np-diag">
+              <b class="nr-tit">DIAGNÓSTICO DE J3 · motor 3, ranura Z, STEP D4 · DIR D7</b>
+              <button class="tecla mini" data-nema="d"><span>VER SENTIDOS</span></button>
+              <button class="tecla mini accion" data-nema="g3 90"><span>GIRAR +90° izq.</span></button>
+              <button class="tecla mini accion" data-nema="g3 -90"><span>GIRAR −90° der.</span></button>
+              <button class="tecla mini" data-np="d3"><span>INVERTIR SENTIDO</span></button>
+              <span class="nr-nota">Mira POSICIóN mientras gira. <b>Si J3 cuenta los 90° y el disco no se mueve</b>, el programa hizo su parte: revisa el A4988 de la ranura Z (puesto, con 12 V y con Vref), y el cable del motor. <b>Si gira al revés</b>, pulsa INVERTIR SENTIDO. <b>Si gira G grados en vez de 90</b>, el nuevo pasos/° es el actual × 90 / G.</span>
+              <div class="np-k">
+                <label class="np-cmp">pasos/° J3 <input type="number" id="npK3" step="0.0001" min="1" max="1000"></label>
+                <button class="tecla mini" data-np="k3"><span>GUARDAR</span></button>
+                <span class="np-n" id="npDir3">—</span>
+              </div>
             </div>
             <div class="np-sesion">
               <b class="nr-tit">CADA SESIÓN · usa el AJUSTE FINO de arriba para mover J1, J2 y Z</b>
