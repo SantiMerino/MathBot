@@ -68,6 +68,68 @@ se cuelga distinto estirado que doblado y el cero de Z depende de dónde quedó 
 solo se recalibra (`rv` → ajustar con `g1`/`g2` → `rc`) si se movió la hoja o el robot. El panel trae todo esto
 en el módulo PRUEBA NEMA.
 
+## Imantación en `prueba_nema` (barrido con el sensor + recogida con el imán)
+
+La trayectoria de imantación de Física, sin finales de carrera: el brazo recorre un **arco exploratorio**
+con el sensor inductivo, guarda dónde encontró metal y después baja el **electroimán** sobre cada objeto y
+lo lleva a un punto de descarga.
+
+**Por qué el arco sale con solo J1.** Si J2 se queda quieto y gira únicamente J1, la punta describe un
+círculo centrado en el eje de la base: no hace falta interpolar nada. El barrido va de `−ba` a `+ba`
+grados **de mesa** (medidos desde +X, la dirección del cero) sobre un radio fijo, y ese radio lo fija J2
+una sola vez al principio. Ojo: J1 **no** es el rumbo de la herramienta —con el codo doblado hay un desfase
+fijo (a r = 250 son −48.9°)— y el firmware lo resta, así que `ba 60` barre de −60° a +60° de mesa, que con
+`br 250` va de (125, −217) a (125, +217) pasando por (250, 0). Si el arco pedido sacaría a J1 de ±150°, la
+orden avisa y no mueve nada.
+
+**Por qué el objeto que ve el sensor se recoge sin recalcular.** Las tres herramientas están a 55 mm del
+eje de J3 (plumón en φ 0°, imán en 120°, sensor en 240°). Poniendo `J3 = −φ` la herramienta queda sobre la
+línea del brazo 2, así que la IK es la misma que la del plumón (`le = L2 + 55`): para un (x, y) dado **J1 y
+J2 no cambian al cambiar de herramienta, solo gira J3**. El barrido usa `J3 = +120°` (sensor al frente) y
+la recogida `J3 = −120°` (imán al frente).
+
+| Orden | Qué hace |
+|---|---|
+| `b [v]` | barrido a v °/s (por defecto 8, máximo 30): sensor al frente, al radio guardado, baja a la altura de barrido y gira J1 de −`ba` a +`ba` |
+| `w` · `w0` | lista los waypoints · los borra |
+| `i [n]` | recoge el waypoint n (por defecto el 1) y lo lleva al destino |
+| `bi` | barre y después recoge todos los waypoints, uno por uno |
+| `ic` · `bc` | guarda la Z actual como altura de **agarre** del imán · como altura de **barrido** del sensor |
+| `br mm` · `ba grados` | radio del arco (fábrica 250) · medio barrido (fábrica 60, o sea 120° en total) |
+| `pd x y` · `pd` · `pdc` | destino donde se suelta (fábrica **(95, 265)**, la bandeja) · lo muestra · lo pone donde esté la herramienta |
+| `b0` | arco, destino y alturas de fábrica |
+| `pcfg` | todo en una línea: `NPCFG ziman_mm zexpl_mm radio semiang destx desty` (el panel la lee) |
+
+Todo queda en la EEPROM del Mega (dirección 32), como el centro de la rosa.
+
+**Waypoints.** Cada vez que el sensor entra y sale del metal, el firmware guarda el **punto medio** de los
+dos flancos: ese es el centro del objeto en la dirección del barrido, no su borde. La posición de J1 se
+toma en el instante del flanco *crudo*, así que los 50 ms de filtro no desplazan el punto. Caben 6 y cada
+barrido borra la lista anterior. Salen como `NWP n x y` (y `NWP0` cuando se vacía).
+
+**Cada sesión**
+
+1. Brazo recto con el plumón arriba y `c` (ese cero es la única referencia). Gira J3 con el jog hasta tener
+   la herramienta al frente.
+2. Baja con `g4` hasta que el electroimán toque el objeto → `ic`.
+3. Sube unos 5 mm con `g4` (el LJ18A3 detecta a 8 mm) → `bc`.
+4. `br 250`, `ba 60` y `pd x y` si hace falta cambiarlos.
+5. Pon el objeto metálico sobre el arco, despeja lo demás y manda `b`. Si lo vio, `i 1` lo lleva al destino.
+
+**Verlo antes de probarlo.** `simulador_scara/simulador_scara.html` trae el modo **Imantación: barrido +
+recogida**, que reproduce esta rutina con las piezas sembradas en puntos **aleatorios** del arco (botón
+*Nuevas piezas* para volver a sembrar): dibuja el arco, enciende el LED del sensor solo sobre el metal,
+marca cada waypoint con un anillo y después recoge. Grabación de ejemplo en `output/imantacion_barrido.webm`.
+
+**Avisos**
+
+- El arco barre un área grande y no hay finales de carrera: despeja todo lo que no sea el objeto.
+- Imán y sensor comparten el relé. Mientras el imán carga el objeto el sensor se queda sin energía, y hay
+  un tope duro de **25 s**: si la rutina tarda más, el imán se apaga y el objeto se suelta donde esté. Por
+  eso Z se mueve a 700 pasos/s (7 mm/s) en esta rutina, en vez de los 200 pasos/s del resto.
+- `!` para todo y apaga el imán; si iba cargando, el objeto se cae.
+- Si el destino o el radio quedan fuera de alcance, la orden no mueve nada y avisa.
+
 ## Cabezal en `prueba_nema` (relé sensor / imán)
 
 `prueba_nema_90deg` maneja también el sensor inductivo y el electroimán con el mismo relé del montaje del

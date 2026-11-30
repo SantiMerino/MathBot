@@ -48,6 +48,11 @@ tecla LEER), la rutina de cada sesión (CERO → IR AL CENTRO → bajar hasta el
 un ajuste fino por pasos de 0.5/1/5 (`g1`, `g2`, `g4`) y el recalibrado del centro (`rc`, fábrica). La vista de la mesa dibuja la rosa en el
 centro guardado. Ver [firmware/README.md](../firmware/README.md#rosa-calibrada-en-prueba_nema).
 
+Debajo está **IMANTACIÓN**: la calibración que el Mega guarda (alturas de barrido y de agarre, arco y
+destino), los pasos de cada sesión, el botón de barrer y la lista de waypoints que encontró el sensor, cada
+uno con su botón RECOGER. Ver
+[firmware/README.md](../firmware/README.md#imantación-en-prueba_nema-barrido-con-el-sensor--recogida-con-el-imán).
+
 **Reposo** (`CFG reposo n`, en AJUSTES): tras n s sin órdenes el Mega apaga los drivers para que no zumben ni se
 calienten (lámpara MOTORES en ámbar, anunciador «· reposo»). La siguiente orden de movimiento los vuelve a encender
 y J1-J3 conservan su cuenta si nadie movió los brazos a mano. Z puede bajar por su peso: fuera de EN SECO hay que
