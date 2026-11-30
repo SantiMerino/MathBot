@@ -555,6 +555,17 @@ function buildTimeline(P, mode, H){
     interp({ rev: r }, 0.25 + Math.abs(r - s.rev)/300); s.tool = tk; hold(0.2);
   };
   const goAbove = (x, y, tk) => { select(tk); const q = solve(x, y, tk); if (!q) return false; s.tool = tk; joints(q); return true; };
+  // Cabezal A: J3 gira solo, con el brazo quieto y a altura de tránsito (igual que girarCabezal() del firmware).
+  // El cero deja el plumón al frente, así que el sensor pide +120° (izquierda) y el electroimán −120°.
+  const girarCabezal = (tk, nombre) => {
+    if (!disc){ select(tk); return; }
+    const phi = ikPhi(H, tk), dif = phi - s.phi;
+    s.tool = tk;
+    if (Math.abs(dif) < 0.1) return;
+    log.push({ f: F.length, html: `J3 gira ${dif>0?'+':''}${dif.toFixed(0)}° (${dif>0?'a la izquierda':'a la derecha'}) → <b>${nombre}</b> al frente` });
+    interp({ phi }, Math.max(0.5, Math.abs(dif)/55));
+    hold(0.25);
+  };
 
   phase('Inicio · posición home', disc ? 'Brazo extendido sobre +x, plumón levantado' : 'Brazo extendido sobre +x, revólver con el plumón abajo');
   hold(0.8);
@@ -575,9 +586,9 @@ function buildTimeline(P, mode, H){
     phase('Fase 1 · Barrido exploratorio con el sensor',
       `Arco de r = ${BARR.r} mm de −${BARR.ang}° a +${BARR.ang}° de mesa a ${BARR.vdeg} °/s. J2 se queda fijo (θ₂ = ${qA ? qA.th2.toFixed(1) : '—'}°) y solo gira J1: la punta describe un círculo centrado en la base`);
     if (qA && qB){
-      select('sen'); s.tool = 'sen';
+      girarCabezal('sen', 'sensor inductivo');
       joints(qA);
-      log.push({ f: F.length, html: `J3 a +120°: <b>sensor inductivo</b> al frente, J1 = ${qA.th1.toFixed(1)}° (el arco empieza en −${BARR.ang}° de mesa)` });
+      log.push({ f: F.length, html: `Brazo al inicio del arco: J1 = ${qA.th1.toFixed(1)}° (−${BARR.ang}° de mesa)` });
       zTo(zBarr, 30);
       log.push({ f: F.length, html: `Sensor a ${(hMax + 5).toFixed(0)} mm sobre la mesa: dentro de sus ${BARR.alcance} mm de alcance sobre todas las piezas` });
       hold(0.4);
@@ -616,6 +627,7 @@ function buildTimeline(P, mode, H){
     phase('Fase 2 · Recogida con el electroimán',
       `J3 gira a −120°: el imán queda en la misma línea del brazo 2, así que J1 y J2 del waypoint no cambian. Cada pieza va a la bandeja (${BIN.x}, ${BIN.y})`);
     let hueco = 0;
+    if (wps.length) girarCabezal('mag', 'electroimán');
     wps.forEach((w, n2) => {
       const o = OBJ[w.obj];
       if (!goAbove(w.x, w.y, 'mag')) return;
@@ -634,6 +646,7 @@ function buildTimeline(P, mode, H){
       hold(0.4);
       zTo(zTravel);
     });
+    girarCabezal('pen', 'plumón');            // el cabezal vuelve a la pose de partida
   }
 
   const collect = mode === 'mision' || mode === 'iman';
