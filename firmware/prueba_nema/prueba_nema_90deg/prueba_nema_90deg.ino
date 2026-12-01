@@ -34,11 +34,25 @@
   baja con g4 hasta tocar el papel, "zp", "r". El centro solo se recalibra si se movió la hoja o el robot.
 
   Imantacion: barrido exploratorio con el sensor + recogida con el electroiman (J1, J2, J3 y Z).
-    hp / hi / hs   gira SOLO el cabezal (J3) para poner el plumon (0), el electroiman (-120) o el
-            sensor (+120) al frente, con el cabezal arriba. "h" dice cual esta al frente ahora.
+    hp / hi / hs   gira SOLO el cabezal (J3) para poner el plumon, el electroiman o el sensor al
+            frente, con el cabezal arriba. "h" dice cual esta al frente ahora.
             El cero deja el PLUMON al frente, asi que el sensor pide +120 (giro a la IZQUIERDA) y el
-            electroiman -120 (a la derecha). Cada giro imprime "P j1 j2 j3 z": si J3 cuenta el giro y
-            el disco no se mueve, es el driver del slot Z o su cableado, no el programa.
+            electroiman -120 (a la derecha). Del SENSOR AL IMAN hay 240 grados de giro, que es el
+            recorrido mas largo de la secuencia y donde J3 pierde mas grados. Cada giro imprime
+            "P j1 j2 j3 z": si J3 cuenta el giro y el disco no se mueve, es el driver del slot Z o su
+            cableado, no el programa.
+  Calibracion del giro del cabezal (queda guardada; "hc" la muestra: NHCFG plumon sensor iman tope pick):
+            J3 arrastra mucha friccion y PIERDE grados, asi que los tres angulos se ajustan a mano:
+    hc      muestra los tres angulos y los dos topes del iman
+    hcs G   grados de J3 para el SENSOR al frente (fabrica +120). Si pides 120 y el disco solo gira
+            110, pon "hcs 131" y el sensor llegara al frente.
+    hci G   lo mismo para el ELECTROIMAN (fabrica -120)       hcp G  para el PLUMON (fabrica 0)
+    hc0     vuelve a 0 / +120 / -120
+  Se admite hasta +-360 en los tres, y "g3" tambien llega a 360 (J1, J2 y Z siguen en 180), para que
+  puedas medir el giro a mano antes de empezar: "g3 240", mira cuanto giro de verdad, y ajusta.
+  OJO: en cuanto compensas, la cuenta de J3 ya NO coincide con el disco. Eso es justo lo que se busca,
+  pero el tercer numero de "P" deja de ser el angulo real del cabezal, y un giro de 360 grados TUERCE
+  el cable del sensor y del iman. Ningun giro de J3 pasa de 360 de una vez.
     b [v]   barrido: primero gira el cabezal al SENSOR (paso aparte, para verlo), lleva el brazo al
             altura de barrido y gira SOLO J1 para barrer de -ba a +ba grados DE MESA (medidos desde +X,
             la direccion del cero) a v grados/s (por defecto 8, maximo 30). J1 no es el rumbo de la
@@ -60,10 +74,12 @@
     br mm   radio del arco (fabrica 250)        ba grados  medio barrido (fabrica 60, o sea 120 en total)
     pd x y  donde se suelta el objeto (fabrica 95, 265: la bandeja; CALIBRENLO)  pdc  usa donde este
     b0      vuelve todo a fabrica
-  Rutina: "c" con el brazo recto, calibra ic y bc una vez, pon el objeto metalico dentro del arco y manda
-  "b". Si el sensor lo vio, "i 1" lo lleva al destino. "!" para todo y apaga el iman (el objeto se cae).
+  Rutina: "c" con el brazo recto, comprueba el giro de J3 con "g3 120" / "g3 -120" y ajustalo con hcs y
+  hci, calibra ic y bc una vez, pon el objeto metalico dentro del arco y manda "b". Si el sensor lo vio,
+  "i 1" lo lleva al destino. "!" para todo y apaga el iman (el objeto se cae).
   OJO: el iman y el sensor comparten el rele (nunca los dos a la vez). Mientras el iman carga el objeto
-  tiene 25 s de tope duro; si la rutina tarda mas, se apaga sola y el objeto se suelta donde este.
+  tiene el tope de "ep" (25 s de fabrica); si la rutina tarda mas, se apaga sola y el objeto se suelta
+  donde este. Si el recorrido al destino es largo, sube ese tope ANTES de mandar "i".
   El arco barre un area grande: despeja todo lo que no sea el objeto antes de mandar "b".
 
   Jog por joint (como un control: se mueve mientras sigas mandando la orden):
@@ -78,6 +94,7 @@
 
   Calibración de pasos y de sentidos (sin volver a subir el código; todo queda en la EEPROM):
     g N grados   gira el joint N exactamente esos grados (mm en Z) y se queda ahí: g1 30, g1 -30
+                 máximo 180, salvo g3 que llega a 360 (el cabezal da la vuelta entera)
     k N valor    cambia los pasos por grado del joint N y lo GUARDA: k3 10.0
     k            muestra los valores actuales      k0   vuelve a los de fábrica
   Si pides g1 30 y el brazo gira G grados reales: nuevo = actual × 30 / G.
@@ -113,9 +130,13 @@
 
   Cabezal: sensor inductivo y electroimán con relé (solo D22 y D24, que la CNC Shield no usa).
   Funciona aunque la shield no tenga los 12 V: basta el Mega por USB y la fuente del imán.
-    e [s]   enciende el electroimán s segundos (1 a 10, por defecto 10) y se apaga solo
+    e [s]   enciende el electroimán s segundos y se apaga solo (por defecto, el tope de abajo)
+    et N    tope de la orden "e", en segundos (fábrica 10, hasta 180; queda guardado)
+    ep N    tope duro del imán mientras carga el objeto en "i" (fábrica 25, hasta 300; guardado)
     a       apaga el electroimán ya          m   estado del imán y del sensor
     !       también apaga el electroimán
+  Los topes están para que la bobina no se caliente: súbelos a lo que necesites el transporte y no
+  dejes el imán encendido sin necesidad. "hc" muestra los dos.
   El sensor está encendido por defecto y avisa solo cada cambio: "L sensor: METAL" / "L sensor: sin metal".
   Con el imán encendido el sensor queda sin energía (nunca los dos a la vez); al apagar el imán
   se reconecta y su lectura se ignora 2 s mientras arranca.
@@ -204,7 +225,15 @@ const int PIN_RELE = 24;                   // IN del módulo relé
 const bool RELE_ACTIVO_LOW = true;         // JQC3F optoacoplado; false para el 2N2222 + T73 o el D4184
 const bool SENSOR_POR_NC = true;           // café del sensor en el NC: sin energía con el imán ON.
                                            // false solo si el café va directo a la fuente (+)
-const unsigned long IMAN_MAX_MS = 10000;   // regla del MiniPBL2 y para que no se caliente
+// Tope de tiempo del iman. Era fijo en 10 s (la regla del MiniPBL2); ahora se ajusta en vivo con
+// "et N" porque mover una pieza de un lado a otro tarda mas que eso. El tope esta para que la bobina
+// no se caliente: usa el menor que te sirva y no dejes el iman encendido sin necesidad.
+const long IMAN_TOPE_DEF = 10;             // s, lo que admitia "e" antes
+const long IMAN_TOPE_MAX = 180;            // s, tope del tope
+const long IMAN_PICK_DEF = 25;             // s, tope duro mientras el iman carga el objeto en "i"
+const long IMAN_PICK_MAX = 300;            // s
+long imanTopeS = IMAN_TOPE_DEF;            // "e [s]" no pasa de aqui
+long imanPickS = IMAN_PICK_DEF;            // la rutina de recogida no pasa de aqui
 const unsigned long IMAN_DESCANSO_MS = 3000;
 const unsigned long SENSOR_FILTRO_MS = 50;    // mismo nivel este tiempo = cambio real
 const unsigned long SENSOR_ARRANQUE_MS = 2000; // solo con SENSOR_POR_NC: sensor recién reconectado
@@ -249,7 +278,7 @@ bool imanEncenderT(unsigned long ms, unsigned long tope) {
   return true;
 }
 
-void imanEncender(unsigned long ms) { imanEncenderT(ms, IMAN_MAX_MS); }
+void imanEncender(unsigned long ms) { imanEncenderT(ms, imanTopeS * 1000UL); }
 
 bool sensorAlimentado() {
   return !SENSOR_POR_NC || (!imanOn && millis() - tImanOff >= SENSOR_ARRANQUE_MS);
@@ -517,6 +546,20 @@ void imprimirPasosUnidad() {
 // Geometría y rosa iguales a firmware/mathbot_mega (L1, L2, cabezal con el plumón a 55 mm de J3).
 const float L1 = 228.0, L2 = 144.0;            // mm
 const float RADIO_PLUMON = 55.0;               // 0 si el cabezal no está montado
+
+// Los angulos nominales son 0 / -120 / +120, pero J3 arrastra mucha friccion y PIERDE grados, asi
+// que los tres son calibrables y se guardan: si pides -120 y el disco solo gira -110, pon "hci -131"
+// y el iman llegara al frente. Se admite hasta +-360 porque del sensor (+120) al iman (-120) hay 240
+// grados de giro, y con la compensacion puede hacer falta mas.
+// OJO: la cuenta de J3 deja de coincidir con el disco en cuanto compensas. Eso es lo que se busca,
+// pero significa que "P" miente sobre J3 y que el cabezal solo esta donde crees si la calibracion es
+// buena. Y 360 grados de giro TUERCEN el cable del sensor y del iman: vigilalo.
+const float PHI_PLUMON_DEF = 0.0;      // J3 que pone el plumon al frente (es el cero del brazo)
+const float PHI_SENSOR_DEF = 120.0;    // J3 que pone el sensor al frente (a la izquierda)
+const float PHI_IMAN_DEF = -120.0;     // J3 que pone el electroiman al frente (a la derecha)
+const float PHI_MAX = 360.0;           // ningun angulo ni giro de J3 pasa de aqui
+float phiPlumon = PHI_PLUMON_DEF, phiSensor = PHI_SENSOR_DEF, phiIman = PHI_IMAN_DEF;
+
 const float ROSA_A = 102.9, ROSA_K = 1.3552;
 const float ROSA_T0 = 5 * M_PI / 6, ROSA_T1 = 11 * M_PI / 6;
 const float ROSA_X_DEF = 234.3, ROSA_Y_DEF = -16.2, ROSA_ALFA = 180;   // centro de fábrica (mm, calibrado 27/11) y giro (grados)
@@ -764,7 +807,8 @@ void rosa(float v) {
   delay(100);
   rosaPunto(ROSA_T0, x, y);
   ik(x, y, t1, t2);
-  long inicio[3] = { lround(t1 * PASOS_UNIDAD[0]), lround(t2 * PASOS_UNIDAD[1]), 0 };  // J3 = 0: plumón al frente
+  // J3 al angulo calibrado del plumon (0 de fabrica): la rosa se traza con el plumón al frente
+  long inicio[3] = { lround(t1 * PASOS_UNIDAD[0]), lround(t2 * PASOS_UNIDAD[1]), lround(phiPlumon * PASOS_UNIDAD[2]) };
   bool ok = true;
   if (zPintar) {
     Serial.println(F("   plumon arriba..."));
@@ -797,7 +841,7 @@ void rosa(float v) {
   }
   if (ok) {
     Serial.println(F("   regreso al cero..."));
-    const long cero[3] = { 0, 0, 0 };
+    const long cero[3] = { 0, 0, lround(phiPlumon * PASOS_UNIDAD[2]) };
     ok = irArticular(cero);
   }
   Serial.println(ok ? F("   listo (drivers energizados; se sueltan solos en 30 s)")
@@ -811,10 +855,7 @@ void rosa(float v) {
 // sensor en 240. Poniendo J3 = -phi la herramienta queda sobre la linea del brazo 2, asi que la MISMA
 // IK del plumon (le = L2 + 55) vale para las tres: para un (x, y) dado J1 y J2 no cambian al cambiar
 // de herramienta, solo gira J3. Por eso el objeto que ve el sensor se recoge sin recalcular nada.
-const float PHI_SENSOR = 120.0;    // J3 en grados que pone el sensor al frente
-const float PHI_IMAN = -120.0;     // J3 que pone el electroiman al frente
 const float V_Z_PICK = 700;        // pasos/s de Z en la rutina del iman (7 mm/s): con V_MAX_Z no daria tiempo
-const unsigned long IMAN_PICK_MAX_MS = 25000;  // tope duro del iman mientras carga el objeto
 
 const int MAX_WP = 6;
 struct Wp { float x, y; };
@@ -865,6 +906,67 @@ void cargarPick() {
   EEPROM.get(d, barrAng);      d += sizeof(float);
   EEPROM.get(d, destX);        d += sizeof(float);
   EEPROM.get(d, destY);
+}
+
+// Bloque 4 de la EEPROM (direccion 140): phiPlumon, phiSensor, phiIman, imanTopeS, imanPickS.
+const int EEPROM_CAB = 140;
+const long FIRMA_H = 0x4348;
+
+void guardarCabezal() {
+  int d = EEPROM_CAB;
+  EEPROM.put(d, phiPlumon);   d += sizeof(float);
+  EEPROM.put(d, phiSensor);   d += sizeof(float);
+  EEPROM.put(d, phiIman);     d += sizeof(float);
+  EEPROM.put(d, imanTopeS);   d += sizeof(long);
+  EEPROM.put(d, imanPickS);   d += sizeof(long);
+  EEPROM.put(d, FIRMA_H);
+}
+
+void valoresCabezalFabrica() {
+  phiPlumon = PHI_PLUMON_DEF;
+  phiSensor = PHI_SENSOR_DEF;
+  phiIman = PHI_IMAN_DEF;
+  imanTopeS = IMAN_TOPE_DEF;
+  imanPickS = IMAN_PICK_DEF;
+}
+
+void cargarCabezal() {
+  long firma;
+  EEPROM.get(EEPROM_CAB + 3 * (int)sizeof(float) + 2 * (int)sizeof(long), firma);
+  if (firma != FIRMA_H) { valoresCabezalFabrica(); return; }
+  int d = EEPROM_CAB;
+  EEPROM.get(d, phiPlumon);   d += sizeof(float);
+  EEPROM.get(d, phiSensor);   d += sizeof(float);
+  EEPROM.get(d, phiIman);     d += sizeof(float);
+  EEPROM.get(d, imanTopeS);   d += sizeof(long);
+  EEPROM.get(d, imanPickS);
+  if (fabs(phiPlumon) > PHI_MAX || fabs(phiSensor) > PHI_MAX || fabs(phiIman) > PHI_MAX
+      || imanTopeS < 1 || imanTopeS > IMAN_TOPE_MAX
+      || imanPickS < 1 || imanPickS > IMAN_PICK_MAX) valoresCabezalFabrica();
+}
+
+// Calibracion del cabezal, legible y en una linea para el panel: NHCFG plumon sensor iman tope pick
+void imprimirHCfg() {
+  Serial.print(F("L cabezal: plumon J3 = "));
+  Serial.print(phiPlumon, 1);
+  Serial.print(F(" | sensor J3 = "));
+  Serial.print(phiSensor, 1);
+  Serial.print(F(" | iman J3 = "));
+  Serial.print(phiIman, 1);
+  Serial.print(F(" grados (del sensor al iman giran "));
+  Serial.print(phiIman - phiSensor, 0);
+  Serial.println(F(")"));
+  Serial.print(F("L iman: tope de e = "));
+  Serial.print(imanTopeS);
+  Serial.print(F(" s | tope en la recogida = "));
+  Serial.print(imanPickS);
+  Serial.println(F(" s"));
+  Serial.print(F("NHCFG "));
+  Serial.print(phiPlumon, 1);
+  Serial.print(' '); Serial.print(phiSensor, 1);
+  Serial.print(' '); Serial.print(phiIman, 1);
+  Serial.print(' '); Serial.print(imanTopeS);
+  Serial.print(' '); Serial.println(imanPickS);
 }
 
 // Una linea para el panel: NPCFG ziman_mm zexpl_mm radio semiang destx desty
@@ -972,9 +1074,9 @@ void imprimirCabezal() {
   Serial.print(F("L cabezal: J3 = "));
   Serial.print(phi, 1);
   Serial.print(F(" grados -> "));
-  if (fabs(envolver(phi)) < 15) Serial.println(F("plumon al frente"));
-  else if (fabs(envolver(phi - PHI_IMAN)) < 15) Serial.println(F("electroiman al frente"));
-  else if (fabs(envolver(phi - PHI_SENSOR)) < 15) Serial.println(F("sensor al frente"));
+  if (fabs(envolver(phi - phiPlumon)) < 15) Serial.println(F("plumon al frente"));
+  else if (fabs(envolver(phi - phiIman)) < 15) Serial.println(F("electroiman al frente"));
+  else if (fabs(envolver(phi - phiSensor)) < 15) Serial.println(F("sensor al frente"));
   else Serial.println(F("ninguna herramienta al frente (usa hp, hi o hs)"));
 }
 
@@ -992,6 +1094,12 @@ bool girarCabezal(float phi, const __FlashStringHelper *que) {
     return true;
   }
   float giro = (obj - eje[2].pos) / PASOS_UNIDAD[2];
+  if (fabs(giro) > PHI_MAX + 0.5) {       // mas de una vuelta: el cable del sensor y del iman no da
+    Serial.print(F("L ese giro serian "));
+    Serial.print(giro, 0);
+    Serial.println(F(" grados de J3, mas de 360: pon el cabezal a mano o revisa hc"));
+    return false;
+  }
   Serial.print(F("   girando el cabezal "));
   Serial.print(giro, 0);
   Serial.print(F(" grados ("));
@@ -1036,10 +1144,10 @@ void barrido(float vGrados, bool volverPlumon) {
   Serial.println(F("   subiendo el cabezal..."));
   bool ok = irZv(0, V_Z_PICK);
   // El cero deja el PLUMON al frente: hay que girar J3 +120 (a la izquierda) para traer el sensor.
-  if (ok) ok = girarCabezal(PHI_SENSOR, F("sensor"));
+  if (ok) ok = girarCabezal(phiSensor, F("sensor"));
   if (ok) {
     Serial.println(F("   al inicio del arco..."));
-    long ini[3] = { j1Ini, lround(t2 * PASOS_UNIDAD[1]), lround(PHI_SENSOR * PASOS_UNIDAD[2]) };
+    long ini[3] = { j1Ini, lround(t2 * PASOS_UNIDAD[1]), lround(phiSensor * PASOS_UNIDAD[2]) };
     ok = irArticular(ini);
   }
   if (ok) { Serial.println(F("   bajando a la altura de barrido...")); ok = irZv(zExplora, V_Z_PICK); }
@@ -1054,7 +1162,7 @@ void barrido(float vGrados, bool volverPlumon) {
     ok = barrerJ1(j1Fin, constrain(vGrados * PASOS_UNIDAD[0], 50.0, (double)V_MAX), true);
   }
   if (ok) ok = irZv(0, V_Z_PICK);
-  if (ok && volverPlumon) ok = girarCabezal(0, F("plumon"));   // el cabezal vuelve como estaba
+  if (ok && volverPlumon) ok = girarCabezal(phiPlumon, F("plumon"));   // el cabezal vuelve como estaba
   if (ok) {
     Serial.print(F("   barrido terminado: "));
     Serial.print(nWp);
@@ -1077,19 +1185,19 @@ bool recoger(int n, bool volverPlumon) {
   Serial.print(F("   recogiendo el waypoint "));
   Serial.println(n);
   bool ok = irZv(0, V_Z_PICK);
-  if (ok) ok = girarCabezal(PHI_IMAN, F("electroiman"));
-  if (ok) { Serial.println(F("   sobre el objeto...")); ok = llevarHerramienta(wp[n - 1].x, wp[n - 1].y, PHI_IMAN); }
+  if (ok) ok = girarCabezal(phiIman, F("electroiman"));
+  if (ok) { Serial.println(F("   sobre el objeto...")); ok = llevarHerramienta(wp[n - 1].x, wp[n - 1].y, phiIman); }
   if (ok) { Serial.println(F("   bajando...")); ok = irZv(zIman, V_Z_PICK); }
   while (ok && tImanOff && millis() - tImanOff < IMAN_DESCANSO_MS) ok = esperar(50);   // descanso del iman
-  if (ok) ok = imanEncenderT(IMAN_PICK_MAX_MS, IMAN_PICK_MAX_MS);
+  if (ok) ok = imanEncenderT(imanPickS * 1000UL, imanPickS * 1000UL);
   if (ok) ok = esperar(400);
   if (ok) { Serial.println(F("   levantando con el objeto...")); ok = irZv(0, V_Z_PICK); }
-  if (ok) { Serial.println(F("   al destino...")); ok = llevarHerramienta(destX, destY, PHI_IMAN); }
+  if (ok) { Serial.println(F("   al destino...")); ok = llevarHerramienta(destX, destY, phiIman); }
   if (ok) { Serial.println(F("   bajando al destino...")); ok = irZv(zIman, V_Z_PICK); }
   imanApagar(F("suelta"));
   if (ok) ok = esperar(400);
   if (ok) { Serial.println(F("   subiendo...")); ok = irZv(0, V_Z_PICK); }
-  if (ok && volverPlumon) ok = girarCabezal(0, F("plumon"));
+  if (ok && volverPlumon) ok = girarCabezal(phiPlumon, F("plumon"));
   Serial.println(ok ? F("   listo") : F("L PARO: rutina detenida (si llevaba el objeto, se solto)"));
   tQuieto = millis();
   reportar = true;
@@ -1174,9 +1282,43 @@ void ejecutar(char *s) {
 
   // cabezal (antes de buscar dígitos: "e 3" no debe mover el motor 3)
   if (s[0] == 'e' && (s[1] == 0 || s[1] == ' ')) {
-    long seg = s[1] ? atol(s + 2) : IMAN_MAX_MS / 1000;
-    if (seg < 1 || seg > (long)(IMAN_MAX_MS / 1000)) { Serial.println(F("L usa e 1 a e 10")); return; }
+    long seg = s[1] ? atol(s + 2) : imanTopeS;
+    if (seg < 1 || seg > imanTopeS) {
+      Serial.print(F("L usa e 1 a e "));
+      Serial.print(imanTopeS);
+      Serial.println(F(" (sube el tope con et N si necesitas mas)"));
+      return;
+    }
     imanEncender(seg * 1000UL);
+    return;
+  }
+  // topes de tiempo del iman: "et N" el de la orden "e", "ep N" el de la recogida. Los dos se guardan.
+  if (s[0] == 'e' && s[1] == 't' && (s[2] == 0 || s[2] == ' ')) {
+    if (s[2] == ' ') {
+      long v = atol(s + 3);
+      if (v < 1 || v > IMAN_TOPE_MAX) {
+        Serial.print(F("L usa et 1 a et "));
+        Serial.println(IMAN_TOPE_MAX);
+        return;
+      }
+      imanTopeS = v;
+      guardarCabezal();
+    }
+    imprimirHCfg();
+    return;
+  }
+  if (s[0] == 'e' && s[1] == 'p' && (s[2] == 0 || s[2] == ' ')) {
+    if (s[2] == ' ') {
+      long v = atol(s + 3);
+      if (v < 1 || v > IMAN_PICK_MAX) {
+        Serial.print(F("L usa ep 1 a ep "));
+        Serial.println(IMAN_PICK_MAX);
+        return;
+      }
+      imanPickS = v;
+      guardarCabezal();
+    }
+    imprimirHCfg();
     return;
   }
   if (!strcmp(s, "a")) { if (imanOn) imanApagar(F("orden")); else Serial.println(F("L iman ya apagado")); return; }
@@ -1199,8 +1341,17 @@ void ejecutar(char *s) {
   if (s[0] == 'g' && s[1] >= '1' && s[1] <= '4') {
     if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
     float u = atof(s + 2);
-    if (u == 0 || fabs(u) > 180) { Serial.println(F("L usa g N grados, por ejemplo g1 30 o g1 -30 (max 180)")); return; }
-    girarJoint(s[1] - '1', u);
+    int j = s[1] - '1';
+    // J3 llega a 360: del sensor al iman hay 240 grados de giro y la compensacion puede pedir mas.
+    // J1, J2 y Z se quedan en 180 porque sin finales de carrera un giro grande choca con algo.
+    float tope = j == 2 ? PHI_MAX : 180.0;
+    if (u == 0 || fabs(u) > tope) {
+      Serial.print(F("L usa g N grados, por ejemplo g1 30 o g1 -30 (max "));
+      Serial.print(tope, 0);
+      Serial.println(F(" en este eje; g3 llega a 360)"));
+      return;
+    }
+    girarJoint(j, u);
     return;
   }
   if (!strcmp(s, "k0")) {
@@ -1288,7 +1439,7 @@ void ejecutar(char *s) {
     digitalWrite(EN, LOW);
     energizados = true;
     delay(50);
-    long obj[3] = { lround(t1 * PASOS_UNIDAD[0]), lround(t2 * PASOS_UNIDAD[1]), 0 };
+    long obj[3] = { lround(t1 * PASOS_UNIDAD[0]), lround(t2 * PASOS_UNIDAD[1]), lround(phiPlumon * PASOS_UNIDAD[2]) };
     Serial.println(F("   al centro de la rosa (plumon arriba)..."));
     bool ok = irZ(0);
     if (ok) ok = irArticular(obj);
@@ -1396,16 +1547,39 @@ void ejecutar(char *s) {
     imprimirPCfg();
     return;
   }
-  // herramienta al frente: h muestra cual esta, hp / hi / hs giran J3 (plumon 0, iman -120, sensor +120)
+  // calibracion del giro: "hc" la muestra, "hcp/hcs/hci grados" fija el J3 de cada herramienta (+-360),
+  // "hc0" vuelve a 0 / +120 / -120. Es lo que compensa los grados que J3 pierde por friccion.
+  if (!strcmp(s, "hc")) { imprimirHCfg(); return; }
+  if (!strcmp(s, "hc0")) { valoresCabezalFabrica(); guardarCabezal(); imprimirHCfg(); return; }
+  if (s[0] == 'h' && s[1] == 'c' && (s[2] == 'p' || s[2] == 's' || s[2] == 'i') && s[3] == ' ') {
+    float v = atof(s + 4);
+    if (fabs(v) > PHI_MAX) {
+      Serial.print(F("L usa hc"));
+      Serial.print(s[2]);
+      Serial.print(F(" -"));
+      Serial.print(PHI_MAX, 0);
+      Serial.print(F(" a "));
+      Serial.println(PHI_MAX, 0);
+      return;
+    }
+    if (s[2] == 'p') phiPlumon = v;
+    else if (s[2] == 's') phiSensor = v;
+    else phiIman = v;
+    guardarCabezal();
+    imprimirHCfg();
+    return;
+  }
+
+  // herramienta al frente: h muestra cual esta, hp / hi / hs giran J3 a su angulo calibrado
   if (s[0] == 'h' && (s[1] == 0 || ((s[1] == 'p' || s[1] == 'i' || s[1] == 's') && s[2] == 0))) {
     if (!s[1]) { imprimirCabezal(); return; }
     if (algoSeMueve()) { Serial.println(F("L espera a que el jog se detenga")); return; }
     digitalWrite(EN, LOW);
     energizados = true;
     delay(50);
-    if (s[1] == 'p') girarCabezal(0, F("plumon"));
-    else if (s[1] == 'i') girarCabezal(PHI_IMAN, F("electroiman"));
-    else girarCabezal(PHI_SENSOR, F("sensor"));
+    if (s[1] == 'p') girarCabezal(phiPlumon, F("plumon"));
+    else if (s[1] == 'i') girarCabezal(phiIman, F("electroiman"));
+    else girarCabezal(phiSensor, F("sensor"));
     tQuieto = millis();
     reportar = true;
     return;
@@ -1415,7 +1589,7 @@ void ejecutar(char *s) {
     barrido(BARR_V_DEF, false);                  // el cabezal se queda en el sensor: enseguida pasa al iman
     for (int i = 1; i <= nWp; i++)
       if (!recoger(i, i == nWp)) break;          // el plumon vuelve al frente al terminar el ultimo
-    if (!nWp) girarCabezal(0, F("plumon"));
+    if (!nWp) girarCabezal(phiPlumon, F("plumon"));
     return;
   }
   if (s[0] == 'b' && (s[1] == 0 || s[1] == ' ')) {
@@ -1485,11 +1659,11 @@ void setup() {
   // El panel reconoce este firmware por la primera línea y el jog por la segunda: no cambiarlas.
   Serial.println(F("1 X | 2 Y | 3 Z | 4 A | juntos: 12, 123, 1234... | t = 123"));
   Serial.println(F("JOG +N/-N [pasos/s] cada <400 ms | xN frena N | s frena todo | ! paro | c cero | p posicion | l suelta"));
-  Serial.println(F("L cabezal: e [s] enciende el iman (max 10 s) | a apaga | m estado | sensor en D22, rele en D24"));
+  Serial.println(F("L cabezal: e [s] enciende el iman | et N sube su tope | a apaga | m estado | sensor D22, rele D24"));
   Serial.println(F("L calibrar: g N grados gira el joint N y se queda | k N valor cambia sus pasos por grado | k muestra"));
   Serial.println(F("L imantacion: b [grados/s] barre el arco con el sensor | w waypoints | i n recoge el n | bi barre y recoge"));
   Serial.println(F("L            bc altura de barrido | ic altura de agarre | br mm radio | ba grados | pd x y destino | pcfg"));
-  Serial.println(F("L cabezal al frente: hp plumon (J3 0) | hi electroiman (-120) | hs sensor (+120) | h cual esta"));
+  Serial.println(F("L cabezal al frente: hp plumon | hi electroiman | hs sensor | h cual esta | hc calibrar el giro"));
   Serial.println(F("L sentidos: d los muestra | d N invierte el del motor N | d N 0|1 explicito (se guarda)"));
   Serial.println(F("L par: v N pasos/s | ac N pasos/s2 | v0 arranque | v los muestra | v00 fabrica | pr N prueba"));
   cargarEjes();
@@ -1504,6 +1678,8 @@ void setup() {
   imprimirCfg();
   cargarPick();
   imprimirPCfg();
+  cargarCabezal();
+  imprimirHCfg();
   estadoCabezal();
 }
 
