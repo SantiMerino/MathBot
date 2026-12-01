@@ -50,7 +50,10 @@ centro guardado. Ver [firmware/README.md](../firmware/README.md#rosa-calibrada-e
 
 Debajo está **IMANTACIÓN**: la calibración que el Mega guarda (alturas de barrido y de agarre, arco y
 destino), los pasos de cada sesión, el botón de barrer y la lista de waypoints que encontró el sensor, cada
-uno con su botón RECOGER. Ver
+uno con su botón RECOGER. La fila **CABEZAL AL FRENTE** gira solo J3 para poner el plumón, el imán o el
+sensor delante, y el bloque **CALIBRAR EL GIRO** es para lo que J3 pierde por fricción: mide el giro con
+MEDIR ±240° (del sensor al imán hay 240°, el recorrido más largo), corrige los tres ángulos (hasta ±360°) y
+ajusta los dos topes de tiempo del imán, el de `e` y el de la recogida. Ver
 [firmware/README.md](../firmware/README.md#imantación-en-prueba_nema-barrido-con-el-sensor--recogida-con-el-imán).
 
 **Reposo** (`CFG reposo n`, en AJUSTES): tras n s sin órdenes el Mega apaga los drivers para que no zumben ni se
