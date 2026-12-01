@@ -617,18 +617,37 @@ function npPintar() {
   $('#npDx').value = c.dx;
   $('#npDy').value = c.dy;
 }
-// Qué herramienta mira al frente, según el J3 que contó el Mega (el cero deja el plumón al frente).
-const NP_HERR = [[0, 'plumón'], [-120, 'electroimán'], [120, 'sensor']];
+// Ángulos de J3 por herramienta y topes de tiempo del imán, tal como los tiene el Mega (NHCFG).
+const npGrad = v => (Number.isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(0)}°`.replace('-', '−') : '—');
+function npPintarCab() {
+  const c = robot.nemaCab;
+  $('#npAp').textContent = npGrad(c ? c.plumon : 0);
+  $('#npAs').textContent = npGrad(c ? c.sensor : 120);
+  $('#npAi').textContent = npGrad(c ? c.iman : -120);
+  $('#npTopeP').textContent = `${c ? c.pick : 25} s`;
+  if (!c) return;
+  const poner = (sel, v) => { if (document.activeElement !== $(sel)) $(sel).value = v; };
+  poner('#npHcp', c.plumon);
+  poner('#npHcs', c.sensor);
+  poner('#npHci', c.iman);
+  poner('#npEt', c.tope);
+  poner('#npEp', c.pick);
+  npHerrActual();
+}
+// Qué herramienta mira al frente, según el J3 que contó el Mega y los ángulos calibrados.
 function npHerrActual() {
   const j3 = robot.nemaPos?.[2];
   if (!Number.isFinite(j3) || robot.modo !== 'nema') { $('#npHerr').textContent = '—'; return; }
+  const c = robot.nemaCab;
+  const herr = [[c ? c.plumon : 0, 'plumón'], [c ? c.iman : -120, 'electroimán'], [c ? c.sensor : 120, 'sensor']];
   const env = a => ((a + 180) % 360 + 360) % 360 - 180;
-  const h = NP_HERR.find(([a]) => Math.abs(env(j3 - a)) < 15);
+  const h = herr.find(([a]) => Math.abs(env(j3 - a)) < 15);
   $('#npHerr').textContent = h
     ? `J3 = ${j3.toFixed(1)}° · ${h[1]} al frente`
     : `J3 = ${j3.toFixed(1)}° · ninguna herramienta al frente`;
 }
 robot.addEventListener('estado', npHerrActual);
+robot.addEventListener('nemacab', npPintarCab);
 robot.addEventListener('nemadir', npPintar);
 robot.addEventListener('nemacfg', npPintar);
 function npPintarWp() {
@@ -641,9 +660,10 @@ function npPintarWp() {
 }
 robot.addEventListener('nemapick', npPintar);
 robot.addEventListener('nemawp', npPintarWp);
-robot.addEventListener('conexion', () => { npPintar(); npPintarWp(); });
+robot.addEventListener('conexion', () => { npPintar(); npPintarWp(); npPintarCab(); });
 npPintar();
 npPintarWp();
+npPintarCab();
 
 $('#nemaPick').addEventListener('click', async e => {
   const b = e.target.closest('[data-np]');
@@ -687,6 +707,25 @@ $('#nemaPick').addEventListener('click', async e => {
       const v = +$('#npK3').value;
       if (!(v >= 1 && v <= 1000)) { log('Los pasos por grado de J3 van de 1 a 1000.', 'err'); return; }
       await orden(`k3 ${v}`);
+      return;
+    }
+    case 'hcp': case 'hcs': case 'hci': {
+      const cmp = { hcp: ['#npHcp', 'plumón'], hcs: ['#npHcs', 'sensor'], hci: ['#npHci', 'electroimán'] }[b.dataset.np];
+      const v = +$(cmp[0]).value;
+      if (!(Math.abs(v) <= 360)) { log(`El ángulo del ${cmp[1]} va de −360° a 360°.`, 'err'); return; }
+      await orden(`${b.dataset.np} ${v}`);
+      return;
+    }
+    case 'et': {
+      const v = +$('#npEt').value;
+      if (!(v >= 1 && v <= 180)) { log('El tope de la orden "e" va de 1 a 180 s.', 'err'); return; }
+      await orden(`et ${v}`);
+      return;
+    }
+    case 'ep': {
+      const v = +$('#npEp').value;
+      if (!(v >= 1 && v <= 300)) { log('El tope del imán al recoger va de 1 a 300 s.', 'err'); return; }
+      await orden(`ep ${v}`);
       return;
     }
   }

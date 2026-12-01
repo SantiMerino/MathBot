@@ -62,13 +62,15 @@ const ESTADOS = { R: 'Listo', H: 'Listo (home manual)', N: 'Sin home', M: 'Movie
 
 // firmware/prueba_nema: no habla el protocolo v3. Se reconoce por su primera línea y solo acepta sus
 // órdenes cortas: pruebas 1-4, jog, cabezal, calibración (g, k), rosa (r, rv, rc), altura (zp, z), cfg
-// y la imantación (b barrido, w waypoints, i recoger, bc/ic alturas, br/ba arco, pd destino, pcfg).
+// y la imantación (b barrido, w waypoints, i recoger, bc/ic alturas, br/ba arco, pd destino, pcfg,
+// hc y hcp/hcs/hci para calibrar el giro del cabezal, et/ep para los topes de tiempo del imán).
 const BANNER_NEMA = /^1 X \| 2 Y \| 3 Z/;
 const NUM = '-?\\d+(\\.\\d+)?';
 const NEMA_ROSA = `r( ${NUM})?|rv|rc0|rc( ${NUM} ${NUM})?|zp|z0?|cfg`;
 const NEMA_DIAG = `v|v00|v0 ${NUM}|v[1-4] ${NUM}|ac|ac [1-4] ${NUM}|pr[1-4]( [0-9]+)?`;
-const NEMA_PICK = `b( ${NUM})?|bi|bc|b0|br ${NUM}|ba ${NUM}|ic|i( \\d)?|w0?|pdc|pd( ${NUM} ${NUM})?|pcfg|h[pis]?`;
-export const ORDEN_NEMA = new RegExp(`^(t|[1-4]{1,4}|[+-][1-4]( \\d+)?|x[1-4]|[sclpam]|e( \\d+)?|g[1-4] ${NUM}|k(0|[1-4] ${NUM})?|d([1-4]( [01])?)?|${NEMA_ROSA}|${NEMA_PICK}|${NEMA_DIAG})$`);
+const NEMA_PICK = `b( ${NUM})?|bi|bc|b0|br ${NUM}|ba ${NUM}|ic|i( \\d)?|w0?|pdc|pd( ${NUM} ${NUM})?|pcfg|h[pis]?`
+  + `|hc0?|hc[psi] ${NUM}`;
+export const ORDEN_NEMA = new RegExp(`^(t|[1-4]{1,4}|[+-][1-4]( \\d+)?|x[1-4]|[sclpam]|e( \\d+)?|e[tp]( \\d+)?|g[1-4] ${NUM}|k(0|[1-4] ${NUM})?|d([1-4]( [01])?)?|${NEMA_ROSA}|${NEMA_PICK}|${NEMA_DIAG})$`);
 
 export class Robot extends EventTarget {
   constructor() {
@@ -80,6 +82,7 @@ export class Robot extends EventTarget {
     this.metal = [];
     this.nemaWp = [];      // waypoints que halló el barrido de prueba_nema (NWP)
     this.nemaPick = null;  // su calibración de barrido e imán (NPCFG)
+    this.nemaCab = null;   // ángulos de J3 por herramienta y topes del imán (NHCFG)
     this.nemaDir = null;   // sentidos de giro de los 4 motores (NDIR)
     this.nemaVel = null;   // velocidad y aceleración por eje (NVEL)
     this.info = null;
@@ -128,6 +131,7 @@ export class Robot extends EventTarget {
       setTimeout(() => this.nemaCrudo('pcfg'), 600);  // igual: las que no traen imantación no contestan
       setTimeout(() => this.nemaCrudo('d'), 800);     // sentidos de giro de los 4 motores
       setTimeout(() => this.nemaCrudo('v'), 1000);    // velocidades y aceleraciones
+      setTimeout(() => this.nemaCrudo('hc'), 1200);   // ángulos de J3 por herramienta y topes del imán
       return;
     }
     this.vigilar = setInterval(() => {
@@ -180,7 +184,7 @@ export class Robot extends EventTarget {
   async enviarNema(orden) {
     orden = orden.trim();
     if (!ORDEN_NEMA.test(orden)) {
-      this.emitir('log', { tipo: 'err', texto: `${orden}: en PRUEBA NEMA solo 1-4 (y 12, 123, 1234, t), jog, cabezal (e [s], a, m), g N grados, k, r [v], rv, rc, rc0, zp, z, z0, cfg, b [v], w, i n, bi, bc, ic, br mm, ba grados, pd x y, pcfg, hp/hi/hs (cabezal al frente), d / d N (sentido de giro), v / v N, ac N, v0, pr N` });
+      this.emitir('log', { tipo: 'err', texto: `${orden}: en PRUEBA NEMA solo 1-4 (y 12, 123, 1234, t), jog, cabezal (e [s], a, m), g N grados, k, r [v], rv, rc, rc0, zp, z, z0, cfg, b [v], w, i n, bi, bc, ic, br mm, ba grados, pd x y, pcfg, hp/hi/hs (cabezal al frente), hc / hcp|hcs|hci grados (calibrar el giro), et N / ep N (topes del imán), d / d N (sentido de giro), v / v N, ac N, v0, pr N` });
       throw new Error('orden no válida en prueba_nema');
     }
     this.emitir('log', { tipo: 'tx', texto: orden });
@@ -299,6 +303,14 @@ export class Robot extends EventTarget {
         this.emitir('log', { tipo: 'rx', texto: l });
         return;
       }
+      case 'NHCFG': {
+        // prueba_nema: NHCFG phi_plumon phi_sensor phi_iman tope_e tope_pick (grados de J3 y segundos)
+        const n = t.slice(1, 6).map(Number);
+        this.nemaCab = { plumon: n[0], sensor: n[1], iman: n[2], tope: n[3], pick: n[4] };
+        this.emitir('nemacab', this.nemaCab);
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      }
       case 'NVEL': {
         // prueba_nema: NVEL v1..v4 a1..a4 v0 (velocidad y aceleración de cada eje, y la de arranque)
         const n = t.slice(1, 10).map(Number);
@@ -322,7 +334,9 @@ export class Robot extends EventTarget {
         if (BANNER_NEMA.test(l)) {
           this.nemaJog = false; this.nemaCfg = null; this.nemaPos = [0, 0, 0, 0];
           this.nemaWp = []; this.nemaPick = null; this.nemaDir = null; this.nemaVel = null;
+          this.nemaCab = null;
           this.emitir('nemacfg', null); this.emitir('nemawp', this.nemaWp); this.emitir('nemapick', null);
+          this.emitir('nemacab', null);
           this.alIdentificar?.('nema');
         }
         this.emitir('log', { tipo: 'rx', texto: l });

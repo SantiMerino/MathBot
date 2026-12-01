@@ -191,11 +191,36 @@
             </div>
             <div class="np-herr">
               <b class="nr-tit">CABEZAL AL FRENTE · gira solo J3, con el cabezal arriba</b>
-              <button class="tecla mini accion" data-nema="hp"><span>PLUMÓN · 0°</span></button>
-              <button class="tecla mini accion" data-nema="hi"><span>ELECTROIMÁN · −120°</span></button>
-              <button class="tecla mini accion" data-nema="hs"><span>SENSOR · +120°</span></button>
+              <button class="tecla mini accion" data-nema="hp"><span>PLUMÓN · <i id="npAp">0°</i></span></button>
+              <button class="tecla mini accion" data-nema="hi"><span>ELECTROIMÁN · <i id="npAi">−120°</i></span></button>
+              <button class="tecla mini accion" data-nema="hs"><span>SENSOR · <i id="npAs">+120°</i></span></button>
               <button class="tecla mini" data-nema="h"><span>¿CUÁL ESTÁ?</span></button>
               <span class="nr-nota">El cero deja el plumón al frente. <b id="npHerr">—</b></span>
+            </div>
+            <div class="np-giro">
+              <b class="nr-tit">CALIBRAR EL GIRO · J3 pierde grados por fricción: compénsalos aquí</b>
+              <span class="nr-nota">Mide primero: <b>del sensor al imán hay 240°</b>, el giro más largo de la secuencia. Pulsa MEDIR, cuenta cuánto giró de verdad el disco y sube el ángulo que se quedó corto. Admite hasta ±360°.</span>
+              <div class="np-k">
+                <button class="tecla mini accion" data-nema="g3 240"><span>MEDIR +240°</span></button>
+                <button class="tecla mini accion" data-nema="g3 -240"><span>MEDIR −240°</span></button>
+                <button class="tecla mini" data-nema="hc"><span>LEER</span></button>
+                <button class="tecla mini" data-nema="hc0"><span>FÁBRICA</span></button>
+              </div>
+              <div class="np-k">
+                <span class="np-par"><label class="np-cmp">plumón <input type="number" id="npHcp" step="1" min="-360" max="360"> °</label>
+                  <button class="tecla mini" data-np="hcp"><span>GUARDAR</span></button></span>
+                <span class="np-par"><label class="np-cmp">sensor <input type="number" id="npHcs" step="1" min="-360" max="360"> °</label>
+                  <button class="tecla mini" data-np="hcs"><span>GUARDAR</span></button></span>
+                <span class="np-par"><label class="np-cmp">imán <input type="number" id="npHci" step="1" min="-360" max="360"> °</label>
+                  <button class="tecla mini" data-np="hci"><span>GUARDAR</span></button></span>
+              </div>
+              <div class="np-k">
+                <span class="np-par"><label class="np-cmp">tope de <code>e</code> <input type="number" id="npEt" step="5" min="1" max="180"> s</label>
+                  <button class="tecla mini" data-np="et"><span>GUARDAR</span></button></span>
+                <span class="np-par"><label class="np-cmp">tope al recoger <input type="number" id="npEp" step="5" min="1" max="300"> s</label>
+                  <button class="tecla mini" data-np="ep"><span>GUARDAR</span></button></span>
+                <span class="np-n">Los topes están para que la bobina no se caliente.</span>
+              </div>
             </div>
             <div class="np-diag">
               <b class="nr-tit">DIAGNÓSTICO DE J3 · motor 3, ranura Z, STEP D4 · DIR D7</b>
@@ -243,7 +268,7 @@
                 <button class="tecla mini" data-nema="w0"><span>BORRAR</span></button>
                 <button class="tecla mini" data-np="fabrica"><span>FÁBRICA</span></button>
               </div>
-              <span class="nr-nota">Mientras el imán carga el objeto el sensor se queda sin energía (comparten el relé) y hay 25 s de tope: si la rutina tarda más, lo suelta donde esté. PARO/Esc lo apaga.</span>
+              <span class="nr-nota">Mientras el imán carga el objeto el sensor se queda sin energía (comparten el relé) y hay un tope de <b id="npTopeP">25 s</b>: si la rutina tarda más, lo suelta donde esté. Súbelo arriba si el recorrido es largo. PARO/Esc lo apaga.</span>
             </div>
             <p class="nj-aviso" id="npAviso" hidden>Este prueba_nema no trae la imantación: sube <code>firmware/prueba_nema</code> otra vez (versión nueva).</p>
           </div>
