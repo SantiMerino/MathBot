@@ -544,6 +544,209 @@ robot.addEventListener('conexion', e => {
   else if (robot.modo === 'nema') njSinJog();
 });
 
+// ---------------------------------------------------------------- rosa calibrada de prueba_nema
+// El Mega guarda en su EEPROM el centro de la rosa (rc) y la altura del plumón (zp); "cfg" los manda
+// en una línea NCFG. Aquí se muestran y se arman las órdenes de la rutina de cada sesión.
+const NR = { paso: pref('nrpaso', '1') };
+const nrNum = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+function nrPonerPaso(v) {
+  NR.paso = v; guardarPref('nrpaso', v);
+  $$('#nrPaso [role="radio"]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.v === v)));
+}
+nrPonerPaso(NR.paso);
+$('#nrPaso').addEventListener('click', e => { const b = e.target.closest('[role="radio"]'); if (b) nrPonerPaso(b.dataset.v); });
+function nrPintar() {
+  const c = robot.nemaCfg;
+  $('#nemaRosa').classList.toggle('sin-rosa', robot.modo === 'nema' && robot.conectado && !c);
+  $('#nrAviso').hidden = !(robot.modo === 'nema' && robot.conectado && !c);
+  $('#nrCentro').textContent = c ? `${nrNum(c.cx)}, ${nrNum(c.cy)} mm` : '—';
+  $('#nrZ').textContent = c ? `${nrNum(c.zp, 2)} mm` : '—';
+  $('#nrK').textContent = c ? `${nrNum(c.k[0], 2)} · ${nrNum(c.k[1], 2)}` : '—';
+  if (c && robot.modo === 'nema') {   // la vista previa de la mesa usa el centro guardado en el Mega
+    app.rosa.rosax = c.cx; app.rosa.rosay = c.cy;
+    rosaAInputs(); actualizarRosa();
+  }
+}
+robot.addEventListener('nemacfg', nrPintar);
+robot.addEventListener('conexion', nrPintar);
+nrPintar();
+$('#nemaRosa').addEventListener('click', async e => {
+  const f = e.target.closest('[data-nf]');
+  if (f) { await orden(`g${f.dataset.nf} ${(+f.dataset.s * +NR.paso).toString()}`); return; }
+  const b = e.target.closest('[data-nr]');
+  if (!b) return;
+  const c = robot.nemaCfg;
+  switch (b.dataset.nr) {
+    case 'rosa': {
+      const v = Math.min(60, Math.max(2, +$('#nrVel').value || 25));
+      await orden(`r ${v}`);
+      return;
+    }
+    case 'pa': case 'co':   // el Mega las lee en medio del trazo; fuera de la rosa solo avisa
+      await orden(b.dataset.nr);
+      return;
+    case 'rs': case 'ra': {   // tamaño o ancho de los pétalos: h horizontal, v verticales
+      const [id, max] = b.dataset.nr === 'rs' ? ['Esc', 1.5] : ['Ancho', 2];
+      const f = x => Math.min(max, Math.max(0.5, +x || 1)).toFixed(3).replace(/\.?0+$/, '');
+      await orden(`${b.dataset.nr} ${f($(`#nr${id}H`).value)} ${f($(`#nr${id}V`).value)}`);
+      return;
+    }
+    case 'rsver':
+      await orden('rs');
+      return;
+    case 'rs1':
+      if (!confirm('¿Volver el tamaño y el ancho de los pétalos a 1 · 1?')) return;
+      if (await orden('rs0') && await orden('ra0')) for (const id of ['nrEscH', 'nrEscV', 'nrAnchoH', 'nrAnchoV']) $(`#${id}`).value = 1;
+      return;
+    case 'rc':
+      if (confirm('¿El plumón está justo encima de la marca del centro de la hoja? Se guarda como nuevo centro.')) await orden('rc');
+      return;
+    case 'zp':
+      if (confirm('¿El plumón está tocando el papel en el centro de la rosa? Esta altura (desde el cero) se guarda como altura de pintar.')) await orden('zp');
+      return;
+    case 'fabrica':
+      if (confirm('¿Volver al centro y la altura de fábrica (calibración del 27/11)?') && await orden('rc0')) await orden('z0');
+      return;
+  }
+});
+
+// ---------------------------------------------------------------- imantación de prueba_nema
+// Barrido exploratorio con el sensor (arco de J1 con J2 quieto) y recogida con el electroimán.
+// El Mega manda su calibración en NPCFG y cada objeto hallado en NWP n x y.
+const npNum = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+function npPintar() {
+  const c = robot.nemaPick;
+  const activo = robot.modo === 'nema' && robot.conectado;
+  $('#nemaPick').classList.toggle('sin-pick', activo && !c);
+  $('#npAviso').hidden = !(activo && !c);
+  $('#npZb').textContent = c ? `${npNum(c.zexpl, 2)} mm` : '—';
+  $('#npZi').textContent = c ? `${npNum(c.ziman, 2)} mm` : '—';
+  $('#npArco').textContent = c ? `${npNum(c.radio)} mm · ±${npNum(c.ang)}°` : '—';
+  $('#npDest').textContent = c ? `${npNum(c.dx)}, ${npNum(c.dy)} mm` : '—';
+  const d = robot.nemaDir;
+  $('#npDir3').textContent = d ? (d[2] ? 'sentido INVERTIDO' : 'sentido normal') : '—';
+  const k3 = robot.nemaCfg?.k?.[2];          // los pasos por grado llegan en NCFG, no en NPCFG
+  if (Number.isFinite(k3) && document.activeElement !== $('#npK3')) $('#npK3').value = k3;
+  if (!c) return;
+  $('#npRadio').value = c.radio;
+  $('#npAng').value = c.ang;
+  $('#npDx').value = c.dx;
+  $('#npDy').value = c.dy;
+}
+// Ángulos de J3 por herramienta y topes de tiempo del imán, tal como los tiene el Mega (NHCFG).
+const npGrad = v => (Number.isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(0)}°`.replace('-', '−') : '—');
+function npPintarCab() {
+  const c = robot.nemaCab;
+  $('#npAp').textContent = npGrad(c ? c.plumon : 0);
+  $('#npAs').textContent = npGrad(c ? c.sensor : 120);
+  $('#npAi').textContent = npGrad(c ? c.iman : -120);
+  $('#npTopeP').textContent = `${c ? c.pick : 25} s`;
+  if (!c) return;
+  const poner = (sel, v) => { if (document.activeElement !== $(sel)) $(sel).value = v; };
+  poner('#npHcp', c.plumon);
+  poner('#npHcs', c.sensor);
+  poner('#npHci', c.iman);
+  poner('#npEt', c.tope);
+  poner('#npEp', c.pick);
+  npHerrActual();
+}
+// Qué herramienta mira al frente, según el J3 que contó el Mega y los ángulos calibrados.
+function npHerrActual() {
+  const j3 = robot.nemaPos?.[2];
+  if (!Number.isFinite(j3) || robot.modo !== 'nema') { $('#npHerr').textContent = '—'; return; }
+  const c = robot.nemaCab;
+  const herr = [[c ? c.plumon : 0, 'plumón'], [c ? c.iman : -120, 'electroimán'], [c ? c.sensor : 120, 'sensor']];
+  const env = a => ((a + 180) % 360 + 360) % 360 - 180;
+  const h = herr.find(([a]) => Math.abs(env(j3 - a)) < 15);
+  $('#npHerr').textContent = h
+    ? `J3 = ${j3.toFixed(1)}° · ${h[1]} al frente`
+    : `J3 = ${j3.toFixed(1)}° · ninguna herramienta al frente`;
+}
+robot.addEventListener('estado', npHerrActual);
+robot.addEventListener('nemacab', npPintarCab);
+robot.addEventListener('nemadir', npPintar);
+robot.addEventListener('nemacfg', npPintar);
+function npPintarWp() {
+  const w = robot.nemaWp ?? [];
+  const filas = w.map((q, i) => q
+    ? `<li><span class="np-n">${i + 1}</span> ${npNum(q.x)}, ${npNum(q.y)} mm
+         <button class="tecla mini accion" data-np="recoger" data-n="${i + 1}"><span>RECOGER</span></button></li>`
+    : '').join('');
+  $('#npLista').innerHTML = filas || '<li class="np-vacio">Todavía sin barrer.</li>';
+}
+robot.addEventListener('nemapick', npPintar);
+robot.addEventListener('nemawp', npPintarWp);
+robot.addEventListener('conexion', () => { npPintar(); npPintarWp(); npPintarCab(); });
+npPintar();
+npPintarWp();
+npPintarCab();
+
+$('#nemaPick').addEventListener('click', async e => {
+  const b = e.target.closest('[data-np]');
+  if (!b) return;
+  const lim = (sel, min, max, def) => {
+    const v = +$(sel).value;
+    return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def;
+  };
+  switch (b.dataset.np) {
+    case 'ic':
+      if (confirm('¿El electroimán está tocando el objeto? Esta altura (desde el cero) se guarda como altura de agarre.')) await orden('ic');
+      return;
+    case 'bc':
+      if (confirm('¿El sensor está unos 5 mm sobre el objeto? Esta altura se guarda como altura de barrido.')) await orden('bc');
+      return;
+    case 'arco':
+      if (await orden(`br ${lim('#npRadio', 120, 400, 250)}`)) await orden(`ba ${lim('#npAng', 5, 120, 60)}`);
+      return;
+    case 'pd':
+      await orden(`pd ${+$('#npDx').value || 0} ${+$('#npDy').value || 0}`);
+      return;
+    case 'pdc':
+      if (confirm('¿La herramienta está justo donde quieres soltar el objeto? Se guarda como destino.')) await orden('pdc');
+      return;
+    case 'barrer':
+      if (confirm('El brazo va a barrer todo el arco. ¿Está despejado salvo el objeto metálico?')) await orden(`b ${lim('#npVel', 1, 30, 8)}`);
+      return;
+    case 'recoger':
+      await orden(`i ${b.dataset.n}`);
+      return;
+    case 'todo':
+      if (confirm('Barrer el arco y después recoger todos los objetos que encuentre. ¿El arco está despejado?')) await orden('bi');
+      return;
+    case 'fabrica':
+      if (confirm('¿Volver el arco, el destino y las alturas de la imantación a los valores de fábrica?')) await orden('b0');
+      return;
+    case 'd3':
+      if (confirm('¿Invertir el sentido de giro de J3? Queda guardado en el Mega.')) await orden('d3');
+      return;
+    case 'k3': {
+      const v = +$('#npK3').value;
+      if (!(v >= 1 && v <= 1000)) { log('Los pasos por grado de J3 van de 1 a 1000.', 'err'); return; }
+      await orden(`k3 ${v}`);
+      return;
+    }
+    case 'hcp': case 'hcs': case 'hci': {
+      const cmp = { hcp: ['#npHcp', 'plumón'], hcs: ['#npHcs', 'sensor'], hci: ['#npHci', 'electroimán'] }[b.dataset.np];
+      const v = +$(cmp[0]).value;
+      if (!(Math.abs(v) <= 360)) { log(`El ángulo del ${cmp[1]} va de −360° a 360°.`, 'err'); return; }
+      await orden(`${b.dataset.np} ${v}`);
+      return;
+    }
+    case 'et': {
+      const v = +$('#npEt').value;
+      if (!(v >= 1 && v <= 180)) { log('El tope de la orden "e" va de 1 a 180 s.', 'err'); return; }
+      await orden(`et ${v}`);
+      return;
+    }
+    case 'ep': {
+      const v = +$('#npEp').value;
+      if (!(v >= 1 && v <= 300)) { log('El tope del imán al recoger va de 1 a 300 s.', 'err'); return; }
+      await orden(`ep ${v}`);
+      return;
+    }
+  }
+});
+
 $('#irBtn').addEventListener('click', () => orden(`M ${$('#irX').value} ${$('#irY').value}`));
 
 // ---------------------------------------------------------------- teclado global: paro y menú de comandos

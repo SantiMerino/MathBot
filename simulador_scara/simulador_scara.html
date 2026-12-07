@@ -171,9 +171,11 @@ code{font-size:11px}
       <select id="mode" aria-label="modo">
         <option value="mision" selected>Misión completa</option>
         <option value="iman">Solo detectar y recolectar</option>
+        <option value="barrido">Imantación: barrido + recogida</option>
         <option value="rosa">Solo trazar rosa</option>
         <option value="manual">Manual (articulaciones)</option>
       </select>
+      <button class="tbtn" id="b_seed" hidden title="Vuelve a sembrar las piezas en puntos al azar del arco">Nuevas piezas</button>
       <span class="grow"></span>
       <button class="tbtn" id="b_design" title="Parámetros de diseño (D)"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Diseño <kbd>D</kbd></button>
       <button class="tbtn" id="b_view" title="Opciones de visualización (V)"><svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Vista <kbd>V</kbd></button>
@@ -379,12 +381,57 @@ const HEADS = {
     sen: { key:'sen', name:'Sensor inductivo', a:-120, reach:63, color:'#2a9d8f' } } },
 };
 const ROSE = { A:102.9, K:1.3552, T0:5*Math.PI/6, T1:11*Math.PI/6 };
-const OBJ = [
+const OBJ_FIJOS = [
   { name:'Arandela de acero', metal:true,  kind:'washer', x:60,  y:-215, h:3,  r:15, color:'#a9b2bb' },
   { name:'Ficha de PLA',      metal:false, kind:'disc',   x:150, y:-238, h:8,  r:15, color:'#f2c14e' },
   { name:'Tuerca de acero',   metal:true,  kind:'nut',    x:240, y:-215, h:7,  r:13, color:'#8d969e' },
   { name:'Bloque de madera',  metal:false, kind:'block',  x:325, y:-172, h:12, r:15, color:'#b07d4f' },
 ];
+const OBJ = OBJ_FIJOS.map(o => ({ ...o }));
+
+// Barrido exploratorio: los mismos valores que guarda el Mega en su EEPROM
+// (NPCFG ziman zexpl radio semiang destx desty -> 33.50 28.50 250.0 60.0 95.0 265.0).
+const BARR = { r:250, ang:60, vdeg:8, alcance:8 };   // alcance: el LJ18A3-8 detecta a 8 mm de su cara
+
+// Piezas candidatas. Alturas parecidas a propósito: el sensor barre a 5 mm sobre la más alta y
+// tiene que quedar dentro de sus 8 mm de alcance sobre TODAS (si una fuera mucho más baja, no la vería).
+const CATALOGO = {
+  metal: [
+    { name:'Arandela de acero',  kind:'washer', h:6, r:15, color:'#a9b2bb' },
+    { name:'Tuerca de acero',    kind:'nut',    h:7, r:13, color:'#8d969e' },
+    { name:'Arandela grande',    kind:'washer', h:8, r:17, color:'#b3bcc5' },
+  ],
+  senuelo: [
+    { name:'Ficha de PLA',       kind:'disc',   h:5, r:15, color:'#f2c14e' },
+    { name:'Taco de madera',     kind:'block',  h:6, r:14, color:'#b07d4f' },
+  ],
+};
+// Siembra las piezas en ángulos ALEATORIOS del arco (eso es lo que el barrido tiene que descubrir).
+function sembrarArco(){
+  const usados = [], nuevas = [];
+  const angulo = () => {
+    for (let i=0;i<300;i++){
+      const a = -BARR.ang + 9 + Math.random()*(2*BARR.ang - 18);
+      if (usados.every(u => Math.abs(u - a) > 13)){ usados.push(a); return a; }
+    }
+    const a = -BARR.ang + 9 + Math.random()*(2*BARR.ang - 18); usados.push(a); return a;
+  };
+  const pieza = (base, metal) => {
+    const a = angulo(), r = BARR.r + (Math.random()*2 - 1)*5;   // ±5 mm fuera del arco, aún dentro del sensor
+    return { ...base, metal, ang:a, x: r*Math.cos(rad(a)), y: r*Math.sin(rad(a)) };
+  };
+  const met = [...CATALOGO.metal].sort(() => Math.random()-0.5).slice(0, 2 + Math.floor(Math.random()*2));
+  const sen = [...CATALOGO.senuelo].sort(() => Math.random()-0.5).slice(0, 1 + Math.floor(Math.random()*2));
+  for (const b of met) nuevas.push(pieza(b, true));
+  for (const b of sen) nuevas.push(pieza(b, false));
+  nuevas.sort((a,b) => a.ang - b.ang);
+  OBJ.splice(0, OBJ.length, ...nuevas);
+  if (typeof makeObjMeshes === 'function') makeObjMeshes();
+}
+function restaurarPiezas(){
+  OBJ.splice(0, OBJ.length, ...OBJ_FIJOS.map(o => ({ ...o })));
+  if (typeof makeObjMeshes === 'function') makeObjMeshes();
+}
 const BIN = { x:95, y:265, w:80, d:80, h:25 };   // en y = 235 el electroimán del cabezal A rozaba su esquina al trazar la rosa
 
 const rad = d => d*Math.PI/180, deg = r => r*180/Math.PI;
@@ -508,10 +555,99 @@ function buildTimeline(P, mode, H){
     interp({ rev: r }, 0.25 + Math.abs(r - s.rev)/300); s.tool = tk; hold(0.2);
   };
   const goAbove = (x, y, tk) => { select(tk); const q = solve(x, y, tk); if (!q) return false; s.tool = tk; joints(q); return true; };
+  // Cabezal A: J3 gira solo, con el brazo quieto y a altura de tránsito (igual que girarCabezal() del firmware).
+  // El cero deja el plumón al frente, así que el sensor pide +120° (izquierda) y el electroimán −120°.
+  const girarCabezal = (tk, nombre) => {
+    if (!disc){ select(tk); return; }
+    const phi = ikPhi(H, tk), dif = phi - s.phi;
+    s.tool = tk;
+    if (Math.abs(dif) < 0.1) return;
+    log.push({ f: F.length, html: `J3 gira ${dif>0?'+':''}${dif.toFixed(0)}° (${dif>0?'a la izquierda':'a la derecha'}) → <b>${nombre}</b> al frente` });
+    interp({ phi }, Math.max(0.5, Math.abs(dif)/55));
+    hold(0.25);
+  };
 
   phase('Inicio · posición home', disc ? 'Brazo extendido sobre +x, plumón levantado' : 'Brazo extendido sobre +x, revólver con el plumón abajo');
   hold(0.8);
   zTo(zTravel);
+
+  // ---- Imantación (firmware prueba_nema: b + i n) ------------------------------------------------
+  // Barrido: J3 pone el sensor al frente, J2 fija el radio y SOLO gira J1, asi que la punta describe
+  // un arco de radio constante centrado en la base. Cada vez que el sensor entra y sale del metal se
+  // guarda el PUNTO MEDIO de los dos flancos: el centro de la pieza, no su borde.
+  const wps = [];
+  if (mode === 'barrido'){
+    const hMax = Math.max(...OBJ.map(o => o.h));
+    const zBarr = zpFor(H, hMax + 5, 'sen');          // lo que en el Mega se calibra con "bc"
+    const pA = [BARR.r*Math.cos(rad(-BARR.ang)), BARR.r*Math.sin(rad(-BARR.ang))];
+    const pB = [BARR.r*Math.cos(rad( BARR.ang)), BARR.r*Math.sin(rad( BARR.ang))];
+    const qA = solve(pA[0], pA[1], 'sen'), qB = solve(pB[0], pB[1], 'sen');
+
+    phase('Fase 1 · Barrido exploratorio con el sensor',
+      `Arco de r = ${BARR.r} mm de −${BARR.ang}° a +${BARR.ang}° de mesa a ${BARR.vdeg} °/s. J2 se queda fijo (θ₂ = ${qA ? qA.th2.toFixed(1) : '—'}°) y solo gira J1: la punta describe un círculo centrado en la base`);
+    if (qA && qB){
+      girarCabezal('sen', 'sensor inductivo');
+      joints(qA);
+      log.push({ f: F.length, html: `Brazo al inicio del arco: J1 = ${qA.th1.toFixed(1)}° (−${BARR.ang}° de mesa)` });
+      zTo(zBarr, 30);
+      log.push({ f: F.length, html: `Sensor a ${(hMax + 5).toFixed(0)} mm sobre la mesa: dentro de sus ${BARR.alcance} mm de alcance sobre todas las piezas` });
+      hold(0.4);
+      const n = Math.max(1, Math.round((2*BARR.ang / BARR.vdeg) / DT));
+      const det = OBJ.map(() => ({ in:null, hecho:false }));
+      for (let i=1;i<=n;i++){
+        s.th1 = qA.th1 + (qB.th1 - qA.th1)*i/n;        // velocidad constante: sin rampa, como el barrido real
+        const tp = tipOf(s, H, 'sen');
+        let bajo = -1;
+        OBJ.forEach((o, k) => {
+          const dxy = Math.hypot(tp[0] - o.x, tp[1] - o.y);
+          const encima = dxy < o.r + 3;
+          if (encima) bajo = k;
+          if (!o.metal) return;
+          const ve = encima && (tp[2] - o.h) <= BARR.alcance;
+          if (ve && det[k].in === null){
+            det[k].in = s.th1;
+            log.push({ f: F.length, html: `<span class="tag metal">METAL</span> flanco de entrada sobre ${o.name.toLowerCase()}` });
+          } else if (!ve && det[k].in !== null && !det[k].hecho){
+            det[k].hecho = true;
+            const t = tipOf({ ...s, th1: (det[k].in + s.th1)/2 }, H, 'sen');   // punto medio de los dos flancos
+            const err = Math.hypot(t[0] - o.x, t[1] - o.y);
+            wps.push({ x:t[0], y:t[1], obj:k });
+            log.push({ f: F.length, html: `Flanco de salida → <b>waypoint ${wps.length} = (${t[0].toFixed(1)}, ${t[1].toFixed(1)}) mm</b> · error contra el centro real ${err.toFixed(1)} mm` });
+          }
+        });
+        s.sense = bajo;
+        push();
+      }
+      s.sense = -1;
+      const noVistas = OBJ.filter(o => !o.metal).length;
+      log.push({ f: F.length, html: `Barrido terminado: <b>${wps.length} waypoint(s)</b>${noVistas ? ` · ${noVistas} pieza(s) no metálica(s) ignorada(s)` : ''}` });
+      zTo(zTravel);
+    }
+
+    phase('Fase 2 · Recogida con el electroimán',
+      `J3 gira a −120°: el imán queda en la misma línea del brazo 2, así que J1 y J2 del waypoint no cambian. Cada pieza va a la bandeja (${BIN.x}, ${BIN.y})`);
+    let hueco = 0;
+    if (wps.length) girarCabezal('mag', 'electroimán');
+    wps.forEach((w, n2) => {
+      const o = OBJ[w.obj];
+      if (!goAbove(w.x, w.y, 'mag')) return;
+      log.push({ f: F.length, html: `Waypoint ${n2+1}: imán sobre (${w.x.toFixed(1)}, ${w.y.toFixed(1)}) mm` });
+      zTo(zpFor(H, o.h + 0.5, 'mag'), 30);
+      s.mag = 1; s.carry = w.obj;
+      log.push({ f: F.length, html: `Electroimán ON → levanta ${o.name.toLowerCase()} <small>(el sensor se queda sin energía: comparten el relé)</small>` });
+      hold(0.5);
+      const pick = { i:w.obj, f0:F.length };
+      zTo(zTravel);
+      const bx = BIN.x + (hueco%2 ? 14 : -14), by = BIN.y + (hueco<2 ? -10 : 10); hueco++;
+      if (!goAbove(bx, by, 'mag')) return;
+      zTo(zpFor(H, BIN.h + o.h + 6, 'mag'), 30);
+      s.mag = 0; s.carry = -1; pick.f1 = F.length; pick.bin = [bx, by]; picks.push(pick);
+      log.push({ f: F.length, html: `Electroimán OFF → ${o.name.toLowerCase()} en la bandeja` });
+      hold(0.4);
+      zTo(zTravel);
+    });
+    girarCabezal('pen', 'plumón');            // el cabezal vuelve a la pose de partida
+  }
 
   const collect = mode === 'mision' || mode === 'iman';
   if (collect){
@@ -549,7 +685,7 @@ function buildTimeline(P, mode, H){
   }
 
   const rose = roseArc(P, DT);
-  if (mode !== 'iman'){
+  if (mode !== 'iman' && mode !== 'barrido'){
     phase('Fase 3 · Trazo de la rosa con plumón', (disc ? 'J3 en 0°: el plumón queda al frente' : 'Revólver en 0°: plumón abajo, sin servo de levante') + `; ${rose.total.toFixed(0)} mm a ${P.v} mm/s`);
     const p0 = rose.pts[0];
     if (goAbove(p0[0], p0[1], 'pen')){
@@ -572,14 +708,14 @@ function buildTimeline(P, mode, H){
 
   for (const f of F){ f.tipPen = tipOf(f, H, 'pen'); f.ink = f.tipPen[2] <= 0.3; }
   for (const p of picks){ const t = tipOf(F[p.f1 - 1], H, 'mag'); p.rel = [t[0], t[1], t[2] - OBJ[p.i].h]; }
-  return { F, phases, log, picks, warns: [...warns], rose, zTravel, H };
+  return { F, phases, log, picks, warns: [...warns], rose, zTravel, H, wps };
 }
 
 // ===================================================================================
 // Escena 3D
 // ===================================================================================
 const view = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ antialias:true });
+const renderer = new THREE.WebGLRenderer({ antialias:true, preserveDrawingBuffer:true });   // permite copiar el lienzo (grabación en video)
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1069,17 +1205,40 @@ ws.position.z = 0.35; scene.add(ws);
 const tipMark = new THREE.Mesh(new THREE.RingGeometry(3, 5, 24), new THREE.MeshBasicMaterial({ color:0xd1495b, transparent:true, opacity:0.8 }));
 tipMark.position.z = 0.6; scene.add(tipMark);
 
-const objMeshes = OBJ.map(o => {
-  const mat = new THREE.MeshStandardMaterial({ color:o.color, roughness: o.metal?0.3:0.7, metalness: o.metal?0.8:0 });
-  let m;
-  if (o.kind === 'washer'){
-    const sh = new THREE.Shape(); sh.absarc(0,0,o.r,0,Math.PI*2); const hole = new THREE.Path(); hole.absarc(0,0,6.5,0,Math.PI*2,true); sh.holes.push(hole);
-    m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth:o.h, bevelEnabled:false, curveSegments:32 }), mat);
-  } else if (o.kind === 'nut') m = cylZ(o.r, o.h, mat, 6);
-  else if (o.kind === 'block') m = box(2*o.r, 2*o.r, o.h, mat);
-  else m = cylZ(o.r, o.h, mat, 32);
-  m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
-});
+let objMeshes = [];
+function makeObjMeshes(){
+  for (const m of objMeshes){ scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
+  objMeshes = OBJ.map(o => {
+    const mat = new THREE.MeshStandardMaterial({ color:o.color, roughness: o.metal?0.3:0.7, metalness: o.metal?0.8:0 });
+    let m;
+    if (o.kind === 'washer'){
+      const sh = new THREE.Shape(); sh.absarc(0,0,o.r,0,Math.PI*2); const hole = new THREE.Path(); hole.absarc(0,0,6.5,0,Math.PI*2,true); sh.holes.push(hole);
+      m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth:o.h, bevelEnabled:false, curveSegments:32 }), mat);
+    } else if (o.kind === 'nut') m = cylZ(o.r, o.h, mat, 6);
+    else if (o.kind === 'block') m = box(2*o.r, 2*o.r, o.h, mat);
+    else m = cylZ(o.r, o.h, mat, 32);
+    m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
+  });
+}
+makeObjMeshes();
+// Arco del barrido y marcas de los waypoints (solo en el modo imantación)
+const arcLine = new THREE.Line(new THREE.BufferGeometry(),
+  new THREE.LineDashedMaterial({ color:0x2a9d8f, dashSize:6, gapSize:4 }));
+arcLine.position.z = 0.55; arcLine.visible = false; scene.add(arcLine);
+const wpGroup = new THREE.Group(); scene.add(wpGroup);
+function drawArco(){
+  const ver = mode === 'barrido';
+  arcLine.visible = ver;
+  wpGroup.clear();
+  if (!ver) return;
+  const pts = [];
+  for (let i=0;i<=120;i++){ const a = rad(-BARR.ang + 2*BARR.ang*i/120); pts.push(new THREE.Vector3(BARR.r*Math.cos(a), BARR.r*Math.sin(a), 0)); }
+  arcLine.geometry.dispose(); arcLine.geometry = new THREE.BufferGeometry().setFromPoints(pts); arcLine.computeLineDistances();
+  for (const w of (TL?.wps ?? [])){
+    const m = new THREE.Mesh(new THREE.RingGeometry(9, 11, 28), new THREE.MeshBasicMaterial({ color:0xff9f1c, transparent:true, opacity:0.9 }));
+    m.position.set(w.x, w.y, 0.7); wpGroup.add(m);
+  }
+}
 const binG = new THREE.Group(); binG.position.set(BIN.x, BIN.y, 0); scene.add(binG);
 { const bm = new THREE.MeshStandardMaterial({ color:0x3d6b4f, roughness:0.7, side:THREE.DoubleSide });
   binG.add(box(BIN.w, BIN.d, 2, bm));
@@ -1121,7 +1280,7 @@ function rebuild(keepT=false){
   const frac = TL ? simT / (TL.F.length*DT) : 0;
   TL = buildTimeline(P, mode, H);
   simT = keepT ? frac * TL.F.length*DT : 0;
-  rebuildRobotZ(); rebuildTable(); clearInk();
+  rebuildRobotZ(); rebuildTable(); clearInk(); drawArco();
   const [zmin, zmax] = zRange(P.rod), zd = zpFor(H, 0, 'pen');
   document.getElementById('zinfo').innerHTML =
     `Carrera de la plataforma (entre Base cover y Top cover): <b>${zmin.toFixed(0)}–${zmax.toFixed(0)} mm</b>. ` +
@@ -1474,8 +1633,13 @@ document.getElementById('restart').onclick = () => { simT = 0; setPlaying(true);
 scrub.oninput = () => { simT = scrub.value*DT; setPlaying(false); };
 document.getElementById('speed').onchange = e => speed = +e.target.value;
 addEventListener('keydown', e => { if (e.code === 'Space' && !['INPUT','SELECT','BUTTON'].includes(e.target.tagName)){ e.preventDefault(); playBtn.click(); } });
+document.getElementById('b_seed').onclick = () => { sembrarArco(); rebuild(); setPlaying(true); };
 document.getElementById('mode').onchange = e => {
+  const antes = mode;
   mode = e.target.value;
+  document.getElementById('b_seed').hidden = mode !== 'barrido';
+  if (mode === 'barrido') sembrarArco();
+  else if (antes === 'barrido') restaurarPiezas();
   document.getElementById('manual').hidden = mode !== 'manual';
   document.querySelectorAll('#play,#restart,#scrub,#speed').forEach(el => el.disabled = mode === 'manual');
   if (mode !== 'manual'){ rebuild(); setPlaying(true); } else syncManualInputs();

@@ -43,6 +43,19 @@ velocidad elegida. El panel repite `+N v` cada 150 ms y manda `xN` al soltar; si
 solo a los 400 ms. Las posiciones se cuentan desde que se conectó (no hay home). PARO/Esc frena el jog, pero no
 una prueba de ½ vuelta en curso. En la terminal también pasan las órdenes del cabezal (`e [s]`, `a`, `m`):
 relé del electroimán y sensor inductivo, ver [firmware/README.md](../firmware/README.md#cabezal-en-prueba_nema-relé-sensor--imán).
+Debajo está **ROSA · CALIBRACIÓN**: muestra el centro y la altura del plumón guardados en el Mega (línea `NCFG`,
+tecla LEER), la rutina de cada sesión (CERO → IR AL CENTRO → bajar hasta el papel → ALTURA = AQUÍ → TRAZAR ROSA,
+con PAUSA / SEGUIR mientras traza: `pa`, `co`), un ajuste fino por pasos de 0.5/1/5 (`g1`, `g2`, `g4`), el
+recalibrado del centro (`rc`, fábrica) y el tamaño y ancho de los pétalos (`rs h v`, `ra h v`, MEDIR, 1 · 1). La vista de la mesa dibuja la rosa en el
+centro guardado. Ver [firmware/README.md](../firmware/README.md#rosa-calibrada-en-prueba_nema).
+
+Debajo está **IMANTACIÓN**: la calibración que el Mega guarda (alturas de barrido y de agarre, arco y
+destino), los pasos de cada sesión, el botón de barrer y la lista de waypoints que encontró el sensor, cada
+uno con su botón RECOGER. La fila **CABEZAL AL FRENTE** gira solo J3 para poner el plumón, el imán o el
+sensor delante, y el bloque **CALIBRAR EL GIRO** es para lo que J3 pierde por fricción: mide el giro con
+MEDIR ±240° (del sensor al imán hay 240°, el recorrido más largo), corrige los tres ángulos (hasta ±360°) y
+ajusta los dos topes de tiempo del imán, el de `e` y el de la recogida. Ver
+[firmware/README.md](../firmware/README.md#imantación-en-prueba_nema-barrido-con-el-sensor--recogida-con-el-imán).
 
 **Reposo** (`CFG reposo n`, en AJUSTES): tras n s sin órdenes el Mega apaga los drivers para que no zumben ni se
 calienten (lámpara MOTORES en ámbar, anunciador «· reposo»). La siguiente orden de movimiento los vuelve a encender

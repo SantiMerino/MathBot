@@ -60,10 +60,17 @@ export class EnlaceVirtual {
 
 const ESTADOS = { R: 'Listo', H: 'Listo (home manual)', N: 'Sin home', M: 'Moviendo', L: 'Motores sueltos', P: 'PARO', T: 'Prueba NEMA' };
 
-// firmware/prueba_nema: no habla el protocolo v3. Se reconoce por su primera línea y solo acepta
-// líneas de dígitos 1-4 (o "t"): cada dígito mueve ese motor media vuelta y lo regresa.
+// firmware/prueba_nema: no habla el protocolo v3. Se reconoce por su primera línea y solo acepta sus
+// órdenes cortas: pruebas 1-4, jog, cabezal, calibración (g, k), rosa (r, pa/co, rs, rv, rc), altura (zp, z), cfg
+// y la imantación (b barrido, w waypoints, i recoger, bc/ic alturas, br/ba arco, pd destino, pcfg,
+// hc y hcp/hcs/hci para calibrar el giro del cabezal, et/ep para los topes de tiempo del imán).
 const BANNER_NEMA = /^1 X \| 2 Y \| 3 Z/;
-export const ORDEN_NEMA = /^(t|[1-4]{1,4}|[+-][1-4]( \d+)?|x[1-4]|[sclpam]|e( \d+)?)$/;
+const NUM = '-?\\d+(\\.\\d+)?';
+const NEMA_ROSA = `r( ${NUM})?|rv|rc0|rc( ${NUM} ${NUM})?|zp|z0?|cfg|pa|co|rs0|rs( ${NUM} ${NUM})?|ra0|ra( ${NUM} ${NUM})?`;
+const NEMA_DIAG = `v|v00|v0 ${NUM}|v[1-4] ${NUM}|ac|ac [1-4] ${NUM}|pr[1-4]( [0-9]+)?`;
+const NEMA_PICK = `b( ${NUM})?|bi|bc|b0|br ${NUM}|ba ${NUM}|ic|i( \\d)?|w0?|pdc|pd( ${NUM} ${NUM})?|pcfg|h[pis]?`
+  + `|hc0?|hc[psi] ${NUM}`;
+export const ORDEN_NEMA = new RegExp(`^(t|[1-4]{1,4}|[+-][1-4]( \\d+)?|x[1-4]|[sclpam]|e( \\d+)?|e[tp]( \\d+)?|g[1-4] ${NUM}|k(0|[1-4] ${NUM})?|d([1-4]( [01])?)?|${NEMA_ROSA}|${NEMA_PICK}|${NEMA_DIAG})$`);
 
 export class Robot extends EventTarget {
   constructor() {
@@ -73,6 +80,11 @@ export class Robot extends EventTarget {
     this.cfg = { ...CFG_FABRICA };
     this.puntos = PUNTOS_FABRICA.map(p => ({ ...p }));
     this.metal = [];
+    this.nemaWp = [];      // waypoints que halló el barrido de prueba_nema (NWP)
+    this.nemaPick = null;  // su calibración de barrido e imán (NPCFG)
+    this.nemaCab = null;   // ángulos de J3 por herramienta y topes del imán (NHCFG)
+    this.nemaDir = null;   // sentidos de giro de los 4 motores (NDIR)
+    this.nemaVel = null;   // velocidad y aceleración por eje (NVEL)
     this.info = null;
     this.estado = { letra: '-', q: [0, 0, 0, GEO.ZMAX], herr: 'p', pluma: 0, iman: 0, metal: 0, v12: 0, finales: [0, 0, 0, 0] };
     this.pendientes = new Map();
@@ -115,6 +127,11 @@ export class Robot extends EventTarget {
       this.emitir('log', { tipo: 'ev', texto: 'Modo PRUEBA NEMA (firmware prueba_nema): módulo PRUEBA NEMA en MOVER (½ vuelta y regreso, y control por joint), o escribe 1, 2, 3, 4, 12, 123, t. PARO/Esc frena el jog; una prueba de ½ vuelta no se puede parar: para eso quita los 12 V.' });
       this.emitir('conexion', true);
       this.emitir('estado', this.estado);
+      setTimeout(() => this.nemaCrudo('cfg'), 400);   // las versiones viejas lo ignoran (no tiene dígitos 1-4)
+      setTimeout(() => this.nemaCrudo('pcfg'), 600);  // igual: las que no traen imantación no contestan
+      setTimeout(() => this.nemaCrudo('d'), 800);     // sentidos de giro de los 4 motores
+      setTimeout(() => this.nemaCrudo('v'), 1000);    // velocidades y aceleraciones
+      setTimeout(() => this.nemaCrudo('hc'), 1200);   // ángulos de J3 por herramienta y topes del imán
       return;
     }
     this.vigilar = setInterval(() => {
@@ -167,7 +184,7 @@ export class Robot extends EventTarget {
   async enviarNema(orden) {
     orden = orden.trim();
     if (!ORDEN_NEMA.test(orden)) {
-      this.emitir('log', { tipo: 'err', texto: `${orden}: en PRUEBA NEMA solo 1, 2, 3, 4, sus combinaciones (12, 123, 1234), t, o el cabezal: e [s], a, m` });
+      this.emitir('log', { tipo: 'err', texto: `${orden}: en PRUEBA NEMA solo 1-4 (y 12, 123, 1234, t), jog, cabezal (e [s], a, m), g N grados, k, r [v], pa / co (pausa y sigue la rosa), rs h v (tamaño de los pétalos), ra h v (ancho de los pétalos), rv, rc, rc0, zp, z, z0, cfg, b [v], w, i n, bi, bc, ic, br mm, ba grados, pd x y, pcfg, hp/hi/hs (cabezal al frente), hc / hcp|hcs|hci grados (calibrar el giro), et N / ep N (topes del imán), d / d N (sentido de giro), v / v N, ac N, v0, pr N` });
       throw new Error('orden no válida en prueba_nema');
     }
     this.emitir('log', { tipo: 'tx', texto: orden });
@@ -254,13 +271,74 @@ export class Robot extends EventTarget {
         }
         this.emitir('log', { tipo: 'rx', texto: l });
         return;
+      case 'NCFG': {
+        // prueba_nema: NCFG k1 k2 k3 kz zp_mm cx cy (lo guardado en la EEPROM del Mega)
+        const n = t.slice(1).map(Number);
+        this.nemaCfg = { k: n.slice(0, 4), zp: n[4], cx: n[5], cy: n[6] };
+        this.emitir('nemacfg', this.nemaCfg);
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      }
+      case 'NWP': {
+        // prueba_nema: NWP n x y (un objeto metálico que vio el sensor durante el barrido)
+        const n = +t[1];
+        if (n >= 1 && n <= 32) {
+          if (this.nemaWp.length < n) this.nemaWp.length = n;
+          this.nemaWp[n - 1] = { x: +t[2], y: +t[3] };
+          this.emitir('nemawp', this.nemaWp);
+        }
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      }
+      case 'NWP0':
+        this.nemaWp = [];
+        this.emitir('nemawp', this.nemaWp);
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      case 'NPCFG': {
+        // prueba_nema: NPCFG ziman_mm zexpl_mm radio semiang destx desty
+        const n = t.slice(1).map(Number);
+        this.nemaPick = { ziman: n[0], zexpl: n[1], radio: n[2], ang: n[3], dx: n[4], dy: n[5] };
+        this.emitir('nemapick', this.nemaPick);
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      }
+      case 'NHCFG': {
+        // prueba_nema: NHCFG phi_plumon phi_sensor phi_iman tope_e tope_pick (grados de J3 y segundos)
+        const n = t.slice(1, 6).map(Number);
+        this.nemaCab = { plumon: n[0], sensor: n[1], iman: n[2], tope: n[3], pick: n[4] };
+        this.emitir('nemacab', this.nemaCab);
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      }
+      case 'NVEL': {
+        // prueba_nema: NVEL v1..v4 a1..a4 v0 (velocidad y aceleración de cada eje, y la de arranque)
+        const n = t.slice(1, 10).map(Number);
+        this.nemaVel = { v: n.slice(0, 4), a: n.slice(4, 8), v0: n[8] };
+        this.emitir('nemavel', this.nemaVel);
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
+      }
+      case 'NDIR':
+        // prueba_nema: NDIR i1 i2 i3 i4 (1 = ese motor gira al reves de la convencion)
+        this.nemaDir = t.slice(1, 5).map(v => v === '1');
+        this.emitir('nemadir', this.nemaDir);
+        this.emitir('log', { tipo: 'rx', texto: l });
+        return;
       case 'JOG':
         this.nemaJog = true;
         this.emitir('nemajog', true);
         this.emitir('log', { tipo: 'rx', texto: l });
         return;
       default:
-        if (BANNER_NEMA.test(l)) { this.nemaJog = false; this.nemaPos = [0, 0, 0, 0]; this.alIdentificar?.('nema'); }
+        if (BANNER_NEMA.test(l)) {
+          this.nemaJog = false; this.nemaCfg = null; this.nemaPos = [0, 0, 0, 0];
+          this.nemaWp = []; this.nemaPick = null; this.nemaDir = null; this.nemaVel = null;
+          this.nemaCab = null;
+          this.emitir('nemacfg', null); this.emitir('nemawp', this.nemaWp); this.emitir('nemapick', null);
+          this.emitir('nemacab', null);
+          this.alIdentificar?.('nema');
+        }
         this.emitir('log', { tipo: 'rx', texto: l });
     }
   }
