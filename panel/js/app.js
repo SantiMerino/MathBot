@@ -582,6 +582,9 @@ $('#nemaRosa').addEventListener('click', async e => {
       await orden(`r ${v}`);
       return;
     }
+    case 'pa': case 'co':   // el Mega las lee en medio del trazo; fuera de la rosa solo avisa
+      await orden(b.dataset.nr);
+      return;
     case 'rc':
       if (confirm('¿El plumón está justo encima de la marca del centro de la hoja? Se guarda como nuevo centro.')) await orden('rc');
       return;

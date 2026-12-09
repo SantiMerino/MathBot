@@ -61,12 +61,12 @@ export class EnlaceVirtual {
 const ESTADOS = { R: 'Listo', H: 'Listo (home manual)', N: 'Sin home', M: 'Moviendo', L: 'Motores sueltos', P: 'PARO', T: 'Prueba NEMA' };
 
 // firmware/prueba_nema: no habla el protocolo v3. Se reconoce por su primera línea y solo acepta sus
-// órdenes cortas: pruebas 1-4, jog, cabezal, calibración (g, k), rosa (r, rv, rc), altura (zp, z), cfg
+// órdenes cortas: pruebas 1-4, jog, cabezal, calibración (g, k), rosa (r, pa/co, rv, rc), altura (zp, z), cfg
 // y la imantación (b barrido, w waypoints, i recoger, bc/ic alturas, br/ba arco, pd destino, pcfg,
 // hc y hcp/hcs/hci para calibrar el giro del cabezal, et/ep para los topes de tiempo del imán).
 const BANNER_NEMA = /^1 X \| 2 Y \| 3 Z/;
 const NUM = '-?\\d+(\\.\\d+)?';
-const NEMA_ROSA = `r( ${NUM})?|rv|rc0|rc( ${NUM} ${NUM})?|zp|z0?|cfg`;
+const NEMA_ROSA = `r( ${NUM})?|rv|rc0|rc( ${NUM} ${NUM})?|zp|z0?|cfg|pa|co`;
 const NEMA_DIAG = `v|v00|v0 ${NUM}|v[1-4] ${NUM}|ac|ac [1-4] ${NUM}|pr[1-4]( [0-9]+)?`;
 const NEMA_PICK = `b( ${NUM})?|bi|bc|b0|br ${NUM}|ba ${NUM}|ic|i( \\d)?|w0?|pdc|pd( ${NUM} ${NUM})?|pcfg|h[pis]?`
   + `|hc0?|hc[psi] ${NUM}`;
@@ -184,7 +184,7 @@ export class Robot extends EventTarget {
   async enviarNema(orden) {
     orden = orden.trim();
     if (!ORDEN_NEMA.test(orden)) {
-      this.emitir('log', { tipo: 'err', texto: `${orden}: en PRUEBA NEMA solo 1-4 (y 12, 123, 1234, t), jog, cabezal (e [s], a, m), g N grados, k, r [v], rv, rc, rc0, zp, z, z0, cfg, b [v], w, i n, bi, bc, ic, br mm, ba grados, pd x y, pcfg, hp/hi/hs (cabezal al frente), hc / hcp|hcs|hci grados (calibrar el giro), et N / ep N (topes del imán), d / d N (sentido de giro), v / v N, ac N, v0, pr N` });
+      this.emitir('log', { tipo: 'err', texto: `${orden}: en PRUEBA NEMA solo 1-4 (y 12, 123, 1234, t), jog, cabezal (e [s], a, m), g N grados, k, r [v], pa / co (pausa y sigue la rosa), rv, rc, rc0, zp, z, z0, cfg, b [v], w, i n, bi, bc, ic, br mm, ba grados, pd x y, pcfg, hp/hi/hs (cabezal al frente), hc / hcp|hcs|hci grados (calibrar el giro), et N / ep N (topes del imán), d / d N (sentido de giro), v / v N, ac N, v0, pr N` });
       throw new Error('orden no válida en prueba_nema');
     }
     this.emitir('log', { tipo: 'tx', texto: orden });
