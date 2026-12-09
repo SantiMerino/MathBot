@@ -18,6 +18,9 @@
   la ecuacion; el giro (ROSA_ALFA) y el centro guardado (rc) funcionan igual que antes:
     r [v]   traza la rosa a v mm/s (por defecto 25, máximo 60): va al centro, recorre los 3 pétalos
             y regresa al cero. "!" la detiene en seco (los drivers siguen energizados).
+    pa      (mientras traza) PAUSA: J1 y J2 se quedan quietos y energizados y el plumón sube.
+    co      sigue: el plumón baja en el mismo punto y el trazo continúa. "!" también para en la pausa.
+            Mientras traza, cualquier otra orden se ignora (antes quedaba en cola para después).
   ANTES: pon el brazo recto a mano (J1 = J2 = J3 = 0, todo estirado sobre +X, plumón al frente)
   con el plumón LEVANTADO y manda "c". Ese cero es la única referencia: si no está bien alineado,
   la rosa sale corrida. La rosa viaja con Z en 0 (levantado), al llegar al centro baja Z a la altura
@@ -946,6 +949,53 @@ bool irArticular(const long obj[3]) {
   return true;
 }
 
+// Órdenes mientras se traza la rosa. Aquí se lee la serie entera (no solo el primer carácter, como en
+// abortar()): "!" para en seco, "pa" + Enter pausa y "co" + Enter sigue. 0 nada, 1 paro, 2 pa, 3 co.
+char rosaLin[8];
+uint8_t nRosaLin = 0;
+int rosaOrden() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '!') { nRosaLin = 0; return 1; }
+    if (c == '\n' || c == '\r') {
+      if (!nRosaLin) continue;
+      rosaLin[nRosaLin] = 0;
+      nRosaLin = 0;
+      if (!strcmp(rosaLin, "pa")) return 2;
+      if (!strcmp(rosaLin, "co")) return 3;
+      Serial.print(F("L durante la rosa solo valen pa (pausa), co (sigue) y ! (paro); se ignora: "));
+      Serial.println(rosaLin);
+    } else if (nRosaLin < sizeof(rosaLin) - 1) rosaLin[nRosaLin++] = c;
+  }
+  return 0;
+}
+
+// Atiende el cabezal y las órdenes del trazo; false = paro. En la pausa J1 y J2 se quedan donde iban
+// (energizados, así no pierden la posición), el plumón sube y al seguir baja en el mismo punto.
+bool rosaAtender() {
+  atenderCabezal();
+  int o = rosaOrden();
+  if (o == 1) { imanApagar(F("paro")); return false; }
+  if (o != 2) return true;
+  Serial.println(F("NROSA PAUSA"));
+  Serial.println(F("L rosa en PAUSA: el plumon sube. co sigue, ! para"));
+  imprimirPosicion();
+  if (zPintar && !irZ(0)) return false;
+  for (;;) {
+    atenderCabezal();
+    o = rosaOrden();
+    if (o == 1) { imanApagar(F("paro")); return false; }
+    if (o == 3) break;
+    if (o == 2) Serial.println(F("L ya esta en pausa: co sigue, ! para"));
+  }
+  Serial.println(F("NROSA SIGUE"));
+  Serial.println(F("L rosa sigue: baja el plumon..."));
+  if (zPintar && !irZ(zPintar)) return false;
+  if (!esperar(300)) return false;
+  tRosa = micros();   // el reloj del trazo arranca de nuevo: sin esto recuperaría la pausa a ráfagas
+  return true;
+}
+
 // Tramo a velocidad constante: J1 y J2 llegan a 'obj' en T segundos.
 bool tramo(const long obj[3], float T) {
   long d[3], acum[3] = { 0, 0, 0 }, n = 0;
@@ -972,7 +1022,7 @@ bool tramo(const long obj[3], float T) {
     for (int i = 0; i < 3; i++)
       if (da[i]) digitalWrite(STEP[i], LOW);
     tRosa += dt;
-    if ((k & 15) == 0 && abortar()) return false;
+    if ((k & 15) == 0 && !rosaAtender()) return false;
   }
   return true;
 }
@@ -1640,6 +1690,9 @@ void ejecutar(char *s) {
     imprimirSentidos();
     return;
   }
+
+  // pausa y sigue: solo los atiende rosaOrden() mientras se traza
+  if (!strcmp(s, "pa") || !strcmp(s, "co")) { Serial.println(F("L pa y co solo valen mientras se traza la rosa")); return; }
 
   // centro de la rosa: "rv" va al centro, "rc" lo guarda donde está el plumón, "rc x y" a mano, "rc0" de fábrica
   if (!strcmp(s, "rv")) {
