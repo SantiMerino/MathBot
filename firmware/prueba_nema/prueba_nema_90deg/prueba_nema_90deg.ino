@@ -21,6 +21,18 @@
     pa      (mientras traza) PAUSA: J1 y J2 se quedan quietos y energizados y el plumón sube.
     co      sigue: el plumón baja en el mismo punto y el trazo continúa. "!" también para en la pausa.
             Mientras traza, cualquier otra orden se ignora (antes quedaba en cola para después).
+  Escala de los pétalos (queda guardada aunque se apague), para acercarla a la rosa del papel sin tocar
+  la tabla. Cada pétalo se agranda o achica desde el centro de la rosa, conservando su forma:
+    rs h v      h = multiplicador del pétalo HORIZONTAL (el distinto), v = el de los dos VERTICALES
+                (0.5 a 1.5). Ej.: "rs 1 1.2" deja el horizontal igual y los verticales 20 % más grandes.
+                Si el trazado mide M mm y el del papel P mm, el factor es actual × P / M.
+    rs          muestra los factores, el largo y el ancho de cada pétalo en mm      rs0  vuelve a 1 1
+  Ancho de los pétalos (también guardado): ensancha o adelgaza cada pétalo SIN cambiar su largo. Solo
+  mueve los puntos de lado, perpendicular al eje del pétalo; los puntos sobre el eje no se mueven:
+    ra h v      h = ancho del pétalo HORIZONTAL, v = el de los dos VERTICALES (0.5 a 2).
+                Ej.: "ra 1 1.15" deja el horizontal igual y los verticales 15 % más anchos.
+                Igual que con rs: factor nuevo = actual × ancho del papel / ancho trazado ("ra" los da en mm).
+    ra          igual que rs (muestra todo)      ra0  vuelve a 1 1
   ANTES: pon el brazo recto a mano (J1 = J2 = J3 = 0, todo estirado sobre +X, plumón al frente)
   con el plumón LEVANTADO y manda "c". Ese cero es la única referencia: si no está bien alineado,
   la rosa sale corrida. La rosa viaja con Z en 0 (levantado), al llegar al centro baja Z a la altura
@@ -780,6 +792,25 @@ const float ROSA_PTS[ROSA_NPTS][2] PROGMEM = {
 };
 const float ROSA_X_DEF = 234.3, ROSA_Y_DEF = -16.2, ROSA_ALFA = 180;   // centro de fábrica (mm, calibrado 27/11) y giro (grados)
 float rosaX = ROSA_X_DEF, rosaY = ROSA_Y_DEF;                   // centro en uso (se guarda con rc)
+
+// Escala de los pétalos ("rs h v"): en el marco local de la tabla el pétalo HORIZONTAL (el distinto) es
+// el de x < 0 y los dos VERTICALES los de x >= 0; los tres solo se tocan en el origen. Cada punto se
+// multiplica por el factor de su pétalo desde el centro de la rosa, así el pétalo crece o se achica sin
+// cambiar de forma. Junto al origen el salto entre pétalos es de décimas de mm.
+const float ROSA_ESC_MIN = 0.5, ROSA_ESC_MAX = 1.5;
+float rosaEscH = 1.0, rosaEscV = 1.0;
+const int EEPROM_ESCALA = 168;                 // rosaEscH, rosaEscV (float) + firma
+const long FIRMA_R = 0x5253;
+
+// Ancho de los pétalos ("ra h v"): cada punto se descompone en su componente A LO LARGO del eje del
+// pétalo (no cambia, así el largo se queda igual) y su componente DE LADO (se multiplica). El eje del
+// horizontal es la recta y = 0. Los verticales son simétricos respecto a las rectas a ±60° de la rosa sin
+// estirar; con el estiramiento vertical K = 1.362 esas rectas quedan a atan(K·tan 60°) = ±67.0°.
+const float ROSA_EJE_V = 67.0;                 // grados del eje de los pétalos verticales (marco local)
+const float ROSA_ANCHO_MIN = 0.5, ROSA_ANCHO_MAX = 2.0;
+float rosaAnchoH = 1.0, rosaAnchoV = 1.0;
+const int EEPROM_ANCHO = 180;                  // rosaAnchoH, rosaAnchoV (float) + firma
+const long FIRMA_A = 0x5241;
 const float V_ROSA_DEF = 25, V_ROSA_MAX = 60;  // mm/s
 const float V_ACERCA = 600;                    // pasos/s al ir al centro y al volver al cero
 unsigned long tRosa;                           // micros() del siguiente paso del trazo
@@ -824,6 +855,96 @@ void imprimirCentro() {
   Serial.print(F(" mm, y "));
   Serial.print(rosaY, 1);
   Serial.println(F(" mm"));
+}
+
+void guardarEscala() {
+  EEPROM.put(EEPROM_ESCALA, rosaEscH);
+  EEPROM.put(EEPROM_ESCALA + sizeof(float), rosaEscV);
+  EEPROM.put(EEPROM_ESCALA + 2 * sizeof(float), FIRMA_R);
+}
+
+void cargarEscala() {
+  long firma;
+  EEPROM.get(EEPROM_ESCALA + 2 * sizeof(float), firma);
+  rosaEscH = rosaEscV = 1.0;
+  if (firma != FIRMA_R) return;
+  float h, v;
+  EEPROM.get(EEPROM_ESCALA, h);
+  EEPROM.get(EEPROM_ESCALA + sizeof(float), v);
+  if (h >= ROSA_ESC_MIN && h <= ROSA_ESC_MAX && v >= ROSA_ESC_MIN && v <= ROSA_ESC_MAX) { rosaEscH = h; rosaEscV = v; }
+}
+
+void guardarAncho() {
+  EEPROM.put(EEPROM_ANCHO, rosaAnchoH);
+  EEPROM.put(EEPROM_ANCHO + sizeof(float), rosaAnchoV);
+  EEPROM.put(EEPROM_ANCHO + 2 * sizeof(float), FIRMA_A);
+}
+
+void cargarAncho() {
+  long firma;
+  EEPROM.get(EEPROM_ANCHO + 2 * sizeof(float), firma);
+  rosaAnchoH = rosaAnchoV = 1.0;
+  if (firma != FIRMA_A) return;
+  float h, v;
+  EEPROM.get(EEPROM_ANCHO, h);
+  EEPROM.get(EEPROM_ANCHO + sizeof(float), v);
+  if (h >= ROSA_ANCHO_MIN && h <= ROSA_ANCHO_MAX && v >= ROSA_ANCHO_MIN && v <= ROSA_ANCHO_MAX) { rosaAnchoH = h; rosaAnchoV = v; }
+}
+
+// Punto i de la tabla en el marco local de la rosa, con el ancho y la escala de su pétalo aplicados.
+// El pétalo se decide con el punto ORIGINAL: x < 0 horizontal, x >= 0 vertical (y >= 0 el de arriba).
+void rosaLocal(int i, float &xl, float &yl) {
+  static const float ux = cos(radians(ROSA_EJE_V)), uy = sin(radians(ROSA_EJE_V));
+  xl = pgm_read_float(&ROSA_PTS[i][0]);
+  yl = pgm_read_float(&ROSA_PTS[i][1]);
+  if (xl < 0) {                                  // horizontal: el lado es y
+    xl *= rosaEscH;
+    yl *= rosaEscH * rosaAnchoH;
+    return;
+  }
+  float vy = yl >= 0 ? uy : -uy;                 // eje del pétalo de arriba (+67°) o del de abajo (-67°)
+  float a = xl * ux + yl * vy;                   // a lo largo del eje: no cambia
+  float p = (yl * ux - xl * vy) * rosaAnchoV;    // de lado: se multiplica por el ancho
+  xl = (a * ux - p * vy) * rosaEscV;
+  yl = (a * vy + p * ux) * rosaEscV;
+}
+
+// Factores, largo (punta más lejana al centro) y ancho (de lado a lado del eje) de cada pétalo, en mm.
+void imprimirEscala() {
+  static const float ux = cos(radians(ROSA_EJE_V)), uy = sin(radians(ROSA_EJE_V));
+  float rh = 0, rv = 0, h0 = 0, h1 = 0, v0 = 0, v1 = 0;
+  for (int i = 0; i < ROSA_NPTS; i++) {
+    bool horizontal = pgm_read_float(&ROSA_PTS[i][0]) < 0;
+    bool arriba = pgm_read_float(&ROSA_PTS[i][1]) >= 0;
+    float x, y;
+    rosaLocal(i, x, y);
+    float r = hypot(x, y);
+    if (horizontal) { rh = max(rh, r); h0 = min(h0, y); h1 = max(h1, y); }
+    else if (arriba) { float p = y * ux - x * uy; rv = max(rv, r); v0 = min(v0, p); v1 = max(v1, p); }
+  }
+  Serial.print(F("L rosa: horizontal tamano x"));
+  Serial.print(rosaEscH, 3);
+  Serial.print(F(" ancho x"));
+  Serial.print(rosaAnchoH, 3);
+  Serial.print(F(" -> largo "));
+  Serial.print(rh, 1);
+  Serial.print(F(" mm, ancho "));
+  Serial.print(h1 - h0, 1);
+  Serial.print(F(" mm | verticales tamano x"));
+  Serial.print(rosaEscV, 3);
+  Serial.print(F(" ancho x"));
+  Serial.print(rosaAnchoV, 3);
+  Serial.print(F(" -> largo "));
+  Serial.print(rv, 1);
+  Serial.print(F(" mm, ancho "));
+  Serial.print(v1 - v0, 1);
+  Serial.println(F(" mm"));
+}
+
+// ¿Toda la rosa, con la escala y el ancho actuales, queda al alcance? (si no, ya imprimió el punto)
+bool rosaCabe() {
+  float largo;
+  return recorrerRosa(false, V_ROSA_DEF, largo);
 }
 
 // Toda la configuración en una línea, fácil de leer para el panel: NCFG k1 k2 k3 kz zp_mm cx cy
@@ -893,11 +1014,11 @@ float envolver(float a) {
   return a;
 }
 
-// Punto i de la tabla, girado ROSA_ALFA y puesto en el centro de la rosa (mm de mesa).
+// Punto i de la tabla, con la escala y el ancho de su pétalo, girado ROSA_ALFA y puesto en el centro de la rosa (mm de mesa).
 void rosaPunto(int i, float &x, float &y) {
   static const float ca = cos(radians(ROSA_ALFA)), sa = sin(radians(ROSA_ALFA));
-  float xl = pgm_read_float(&ROSA_PTS[i][0]);
-  float yl = pgm_read_float(&ROSA_PTS[i][1]);
+  float xl, yl;
+  rosaLocal(i, xl, yl);
   x = rosaX + ca * xl - sa * yl;
   y = rosaY + sa * xl + ca * yl;
 }
@@ -1027,7 +1148,7 @@ bool tramo(const long obj[3], float T) {
   return true;
 }
 
-// Recorre la tabla punto a punto (1 mm entre puntos); si 'trazar' es falso solo comprueba que cada punto se alcanza.
+// Recorre la tabla punto a punto (≈1 mm entre puntos, por la escala); si 'trazar' es falso solo comprueba que cada punto se alcanza.
 bool recorrerRosa(bool trazar, float v, float &largo) {
   float xa, ya, t1, t2;
   rosaPunto(0, xa, ya);
@@ -1694,6 +1815,58 @@ void ejecutar(char *s) {
   // pausa y sigue: solo los atiende rosaOrden() mientras se traza
   if (!strcmp(s, "pa") || !strcmp(s, "co")) { Serial.println(F("L pa y co solo valen mientras se traza la rosa")); return; }
 
+  // escala de los pétalos: "rs" la muestra, "rs h v" la cambia (h horizontal, v verticales), "rs0" vuelve a 1 1
+  if (!strcmp(s, "rs0")) { rosaEscH = rosaEscV = 1.0; guardarEscala(); imprimirEscala(); return; }
+  if (s[0] == 'r' && s[1] == 's' && (s[2] == 0 || s[2] == ' ')) {
+    if (s[2] == ' ') {
+      char *fin;
+      float h = strtod(s + 3, &fin);
+      float v = strtod(fin, NULL);
+      if (h < ROSA_ESC_MIN || h > ROSA_ESC_MAX || v < ROSA_ESC_MIN || v > ROSA_ESC_MAX) {
+        Serial.println(F("L usa rs h v con los dos entre 0.5 y 1.5, por ejemplo rs 1 1.2"));
+        return;
+      }
+      float hAnt = rosaEscH, vAnt = rosaEscV;
+      rosaEscH = h;
+      rosaEscV = v;
+      if (!rosaCabe()) {
+        rosaEscH = hAnt;
+        rosaEscV = vAnt;
+        Serial.println(F("L con esa escala la rosa se sale del alcance: no se cambio"));
+        return;
+      }
+      guardarEscala();
+    }
+    imprimirEscala();
+    return;
+  }
+
+  // ancho de los pétalos: "ra" lo muestra, "ra h v" lo cambia sin tocar el largo, "ra0" vuelve a 1 1
+  if (!strcmp(s, "ra0")) { rosaAnchoH = rosaAnchoV = 1.0; guardarAncho(); imprimirEscala(); return; }
+  if (s[0] == 'r' && s[1] == 'a' && (s[2] == 0 || s[2] == ' ')) {
+    if (s[2] == ' ') {
+      char *fin;
+      float h = strtod(s + 3, &fin);
+      float v = strtod(fin, NULL);
+      if (h < ROSA_ANCHO_MIN || h > ROSA_ANCHO_MAX || v < ROSA_ANCHO_MIN || v > ROSA_ANCHO_MAX) {
+        Serial.println(F("L usa ra h v con los dos entre 0.5 y 2, por ejemplo ra 1 1.15"));
+        return;
+      }
+      float hAnt = rosaAnchoH, vAnt = rosaAnchoV;
+      rosaAnchoH = h;
+      rosaAnchoV = v;
+      if (!rosaCabe()) {
+        rosaAnchoH = hAnt;
+        rosaAnchoV = vAnt;
+        Serial.println(F("L con ese ancho la rosa se sale del alcance: no se cambio"));
+        return;
+      }
+      guardarAncho();
+    }
+    imprimirEscala();
+    return;
+  }
+
   // centro de la rosa: "rv" va al centro, "rc" lo guarda donde está el plumón, "rc x y" a mano, "rc0" de fábrica
   if (!strcmp(s, "rv")) {
     if (algoSeMueve()) { Serial.println(F("L espera a que se detenga")); return; }
@@ -1938,6 +2111,9 @@ void setup() {
   imprimirZPintar();
   cargarCentro();
   imprimirCentro();
+  cargarEscala();
+  cargarAncho();
+  imprimirEscala();
   imprimirCfg();
   cargarPick();
   imprimirPCfg();
