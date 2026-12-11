@@ -52,11 +52,19 @@ El centro de la rosa y la altura del plumón quedan en la EEPROM del Mega (no se
 subir el sketch). Los valores de fábrica son la calibración del 27/11/2026: centro **(234.3, −16.2) mm** y plumón
 **23.50 mm** bajo el cero (en este Z, `g4` positivo baja).
 
+La forma ya no sale de la ecuación: se traza desde una tabla de 815 puntos a 1 mm, ajustada el 02/12/2026 a la
+rosa del papel milimetrado (a = 102.48 mm, estiramiento vertical 1.362). El centro (`rc`) y el giro siguen igual.
+Si un pétalo trazado no coincide con el del papel, mide los dos y corrige con `rs` (tamaño) o `ra` (ancho):
+factor nuevo = factor actual × medida del papel / medida trazada. Ambos quedan en la EEPROM (direcciones 168 y 180).
+
 | Orden | Qué hace |
 |---|---|
 | `g N grados` | gira el joint N esos grados (mm en Z) y se queda: `g1 0.5`, `g4 -5.5` |
 | `k N valor` · `k` | cambia los pasos por grado del joint N hasta reiniciar · los muestra |
 | `r [v]` | rosa a v mm/s: sube Z, va al centro, baja, traza, sube y vuelve al cero |
+| `pa` · `co` | mientras traza: pausa (el plumón sube, J1 y J2 quietos y energizados) · sigue en el mismo punto |
+| `rs h v` · `rs` · `rs0` | tamaño (largo y ancho juntos) del pétalo horizontal (h) y de los dos verticales (v), 0.5 a 1.5, guardado · muestra largo y ancho en mm · 1 1 |
+| `ra h v` · `ra` · `ra0` | ancho de los pétalos sin cambiar su largo (h horizontal, v verticales), 0.5 a 2, guardado · igual que `rs` · 1 1 |
 | `rv` | lleva el plumón (levantado) al centro guardado |
 | `rc` · `rc x y` · `rc0` | guarda el centro donde está el plumón · a mano · de fábrica |
 | `zp` · `z` · `z0` | guarda la altura actual de Z como altura de pintar · la muestra · de fábrica |
@@ -212,7 +220,8 @@ tapa, así que funciona con el shield puesto y sin sus 12 V (Mega por USB y la f
 - El tope del imán sale de fábrica en 10 s, con 3 s de descanso obligatorio entre pulsos (calentamiento y
   fuente de 2 A). `et` lo sube hasta 180 s y `ep` el de la recogida hasta 300, porque mover una pieza de un
   lado a otro tarda más de 10 s. El tope existe para que la bobina no se caliente: usa el menor que sirva.
-- Durante una ida y vuelta o la rosa solo se atiende `!`: manda `e` antes o usa el jog, que no bloquea.
+- Durante una ida y vuelta solo se atiende `!`, y durante la rosa `!`, `pa` y `co` (lo demás se ignora): manda
+  `e` antes o usa el jog, que no bloquea.
   El corte por tiempo del imán se cumple igual mientras los motores giran.
 - Ajustes al inicio del sketch: `RELE_ACTIVO_LOW` (true para el JQC3F; false con 2N2222 + T73 o D4184) y
   `SENSOR_POR_NC` (true con este cableado; false si el café del sensor va directo a la fuente).

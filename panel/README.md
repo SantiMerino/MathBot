@@ -44,8 +44,9 @@ solo a los 400 ms. Las posiciones se cuentan desde que se conectó (no hay home)
 una prueba de ½ vuelta en curso. En la terminal también pasan las órdenes del cabezal (`e [s]`, `a`, `m`):
 relé del electroimán y sensor inductivo, ver [firmware/README.md](../firmware/README.md#cabezal-en-prueba_nema-relé-sensor--imán).
 Debajo está **ROSA · CALIBRACIÓN**: muestra el centro y la altura del plumón guardados en el Mega (línea `NCFG`,
-tecla LEER), la rutina de cada sesión (CERO → IR AL CENTRO → bajar hasta el papel → ALTURA = AQUÍ → TRAZAR ROSA),
-un ajuste fino por pasos de 0.5/1/5 (`g1`, `g2`, `g4`) y el recalibrado del centro (`rc`, fábrica). La vista de la mesa dibuja la rosa en el
+tecla LEER), la rutina de cada sesión (CERO → IR AL CENTRO → bajar hasta el papel → ALTURA = AQUÍ → TRAZAR ROSA,
+con PAUSA / SEGUIR mientras traza: `pa`, `co`), un ajuste fino por pasos de 0.5/1/5 (`g1`, `g2`, `g4`), el
+recalibrado del centro (`rc`, fábrica) y el tamaño y ancho de los pétalos (`rs h v`, `ra h v`, MEDIR, 1 · 1). La vista de la mesa dibuja la rosa en el
 centro guardado. Ver [firmware/README.md](../firmware/README.md#rosa-calibrada-en-prueba_nema).
 
 Debajo está **IMANTACIÓN**: la calibración que el Mega guarda (alturas de barrido y de agarre, arco y
