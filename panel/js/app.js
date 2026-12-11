@@ -585,6 +585,19 @@ $('#nemaRosa').addEventListener('click', async e => {
     case 'pa': case 'co':   // el Mega las lee en medio del trazo; fuera de la rosa solo avisa
       await orden(b.dataset.nr);
       return;
+    case 'rs': case 'ra': {   // tamaño o ancho de los pétalos: h horizontal, v verticales
+      const [id, max] = b.dataset.nr === 'rs' ? ['Esc', 1.5] : ['Ancho', 2];
+      const f = x => Math.min(max, Math.max(0.5, +x || 1)).toFixed(3).replace(/\.?0+$/, '');
+      await orden(`${b.dataset.nr} ${f($(`#nr${id}H`).value)} ${f($(`#nr${id}V`).value)}`);
+      return;
+    }
+    case 'rsver':
+      await orden('rs');
+      return;
+    case 'rs1':
+      if (!confirm('¿Volver el tamaño y el ancho de los pétalos a 1 · 1?')) return;
+      if (await orden('rs0') && await orden('ra0')) for (const id of ['nrEscH', 'nrEscV', 'nrAnchoH', 'nrAnchoV']) $(`#${id}`).value = 1;
+      return;
     case 'rc':
       if (confirm('¿El plumón está justo encima de la marca del centro de la hoja? Se guarda como nuevo centro.')) await orden('rc');
       return;

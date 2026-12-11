@@ -180,6 +180,17 @@
               <button class="tecla mini" data-nr="rc"><span>CENTRO = AQUÍ</span></button>
               <button class="tecla mini" data-nr="fabrica"><span>FÁBRICA</span></button>
             </div>
+            <div class="nr-cal">
+              <b class="nr-tit">PÉTALOS · HORIZONTAL · VERTICALES (queda guardado en el Mega)</b>
+              <label class="nr-vel">tamaño <input type="number" id="nrEscH" value="1" min="0.5" max="1.5" step="0.01" aria-label="Tamaño del pétalo horizontal">
+                <input type="number" id="nrEscV" value="1" min="0.5" max="1.5" step="0.01" aria-label="Tamaño de los pétalos verticales"></label>
+              <button class="tecla mini" data-nr="rs" title="Agranda o achica cada pétalo desde el centro, sin cambiar su forma (0.5 a 1.5)"><span>TAMAÑO</span></button>
+              <label class="nr-vel">ancho <input type="number" id="nrAnchoH" value="1" min="0.5" max="2" step="0.01" aria-label="Ancho del pétalo horizontal">
+                <input type="number" id="nrAnchoV" value="1" min="0.5" max="2" step="0.01" aria-label="Ancho de los pétalos verticales"></label>
+              <button class="tecla mini" data-nr="ra" title="Ensancha o adelgaza cada pétalo sin cambiar su largo (0.5 a 2)"><span>ANCHO</span></button>
+              <button class="tecla mini" data-nr="rsver" title="Muestra en la terminal los factores, el largo y el ancho de cada pétalo en mm"><span>MEDIR</span></button>
+              <button class="tecla mini" data-nr="rs1"><span>1 · 1</span></button>
+            </div>
             <p class="nj-aviso" id="nrAviso" hidden>Este prueba_nema no trae la rosa calibrada: sube <code>firmware/prueba_nema</code> otra vez (versión nueva).</p>
           </div>
           <div class="nema-pick" id="nemaPick">
